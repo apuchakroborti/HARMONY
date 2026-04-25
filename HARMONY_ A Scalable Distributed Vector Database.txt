@@ -1,0 +1,798 @@
+﻿HARMONY: A Scalable Distributed Vector Database for High-Throughput Approximate Nearest Neighbor Search
+
+
+1. Introduction
+2. Background and Related Work
+   1. Vector Database Systems
+   2. Distributed Solutions in Data Management
+3. Motivation
+   1. Revisiting Search and Costo Distribution in Distributed Vector Databases
+      1. Motivation 1: Dimension Level Pruning
+      2. Motivation 2: Cost breakdown and skewed loads effects in distributed vector databases
+         1. Cost breakdown
+         2. Stability
+   2. Challenges
+      1. Challenge 1: Combining partitioning strategies in ANNS
+      2. Challenge 2: Efficient query distribution in ANNs
+      3. Challenge 3: Effective pruning in distributed environments
+4. System Design
+   1. Overview: 
+      1. Solution to challenges
+         1. Adaptive partitioning
+         2. Efficient query distribution with load aware routing
+         3. Multi machine pruning with lightweight pipelines
+      2. Models: Two key modules
+         1. Fine grained query planner
+         2. Flexible pipelined execution engine
+      3. Query Process
+         1. Load aware query plan
+         2. Query load distribution
+         3. Pipeline querying
+         4. Dimension based pruning
+      4. Novelities: Three key innovations
+         1. Adaptive index construction
+         2. Load aware partitioning for balanced distribution
+         3. dimension-level pruning
+   2. Fine-grained Query Planner
+      1. Cost model
+         1. Query cost
+         2. Imbalance factor
+         3. Overall cost function
+         4. Partitioning strategy explanation
+         5. Drawback of partition based on only vectors
+      2. Query load distribution
+         1. Steps
+            1. Identify cluster centroids(purple table)
+            2. Map queries to vector-based blocks(blue table)
+            3. Combine with dimension splits and map to machines (orange and green tables)
+         2. Advantages
+         3. Time complexities
+            1. Centroid assignment(Computation overhead)
+            2. Query distribution(communication overhead)
+         4. Space complexity
+      3. Flexible pipelined execution engine
+         1. Solution
+            1. Prewarm stage
+            2. Vector pipeline
+            3. Dimension pipeline
+         2. Complexity
+            1. Time complexity
+            2. Communication overhead
+            3. Space complexity
+            4. Vector-level pipeline and pruning
+            5. Dimension-level pipeline
+            6. Advantages
+            7. Load balancing strategies
+      4. Applicability of Harmony
+         1. Capability with different index methods
+         2. Applicability to diverse scenarios
+5. Implementation
+   1. Parameters
+6. Evaluation
+   1. Experiment Setup
+      1. Methodology
+      2. Datasets
+      3. Platform
+   2. Overall performance
+      1. QPS-recall trade-off
+      2. Search performance under skewed workloads
+   3. Performance ablation study
+      1. Time breakdown
+      2. Contribution of optimization techniques
+   4. Pruning ratio breakdown
+      1. Index build time
+      2. Index space overhead
+   5. Additional baselines
+      1. Random shard +HNSW
+      2. HNSW with quantization
+      3. Random shard + KNN
+      4. Comparison with disk-based solutions
+      5. Comparison with Auncel
+   6. Additional discussion
+      1. Impact of dimensions and dataset size on harmony performance
+      2. Scalability
+      3. Peak memory usage
+      4. Comparison with index with PQ
+      5. Cost model evaluation
+      6. Combinadion with PDX
+7. Conclusion
+
+
+1 Introduction
+Approximate nearest neighbor search (ANNS) is at the core of many data-intensive applications
+such as search engines [17, 42, 46], e-commerce platforms [44, 76], recommendation systems [40, 43, 47, 68] and natural language processing tasks [49, 52, 56]. Despite significant advancements in indexing structures and query algorithms [29, 51], over 90% of the time spent on ANNS is dedicated to computing distances between vectors in cluster-based indices [29]. Moreover, the volume of unstructured data, which often must be converted to high dimensional vectors before analysis, continues to increase. For instance, during Alibaba’s shopping festival, 500PB of data is generated daily [27], while YouTube receives over 500 hours of content every minute [3]. This escalating demand highlights the need for distributed solutions to store vectors and process ANNS queries in parallel across multiple nodes. Distributed computing has achieved remarkable success across various domains, including web-scale indexing [22] and big data analytics [66, 72]. Building on these successes, distributed vector databases [62, 79] have emerged as a promising approach to accelerate large-scale ANNS. However, the high dimensionality of vectors and the need for full-dimensional distance computations make conventional partitioning methods unsuitable. Moreover, the popular graph-based segmentation in standalone machines is not well compatible with distributed features, as query paths for vectors tend to introduce edges across machines, resulting in high latency. Thus, our work targets distributed-friendly vector placement and optimized distance computation in cluster-based indexes. 
+Distributed vector databases provide benefits in both space efficiency and time overhead reduction. Existing studies show that most time in Approximate Nearest Neighbor Search (ANNS) is spent on distance calculations between vectors. In cluster-based vectors, distance computations accounted for 99.7% of the total time when conducting searches with precision 99% on the msong dataset [29].
+Optimizing this time overhead can significantly enhance ANNS speed. Distributed vector databases can substantially reduce query latency by processing large ANNS workloads concurrently [62].
+On the other hand, distributing vectors across multiple machines alleviates memory pressure on
+individual nodes. These advantages make distributed architectures an ideal solution for handling the increasing volume of vector data in modern applications.
+Despite advancements, distributed acceleration for Approximate Nearest Neighbor Search (ANNS) still faces three key challenges. First, traditional partition methods, such as cluster-based or hash-based partition, often result in load imbalances in ANNS systems. These imbalances occur when certain machines handle disproportionately large computations, which degrade performance. An adaptive indexing scheme is required to resolve this issue and enhance ANNS efficiency. Second, distributing queries across machines while minimizing communication and computation overhead remains challenging in distributed ANNS systems. Distributed vector databases often transmit intermediate results, which typically account for less than 10% of the size of the original vectors [12, 79]. Although smaller, the communication overhead remains significant due to the bandwidth disparity between transmission (up to 100Gb/s) and computation (hundreds of GB/s), causing delays [12]. Simple query distribution strategies can cause bottlenecks and degrade performance, especially under imbalanced workloads. Third, inter-machine pruning offers opportunities to reduce redundant computations in ANNS, but designing lightweight pipelines for pruning with minimal overhead is a major challenge in improving query efficiency.
+Previous research on distributed vector databases has focused on two main aspects: (1) improving query performance in multi-machine settings [8, 12, 13], and (2) ensuring the accuracy of query results across multiple nodes [10, 32]. However, these studies do not address performance guarantees under load imbalances or explore pruning strategies that reduce inter-machine workload. In addition to coordinating machines, inter-machine pruning can also reduce workload and balance imbalanced loads, ultimately improving throughput.
+We have made two key observations. First, vectors can be partitioned at various granularities,
+such as vector-based and dimension-based partition, as shown in Figure 1. Each strategy has
+distinct computational and transmission loads, with W1-W4 representing different computing
+machines. Specifically, traditional vector-based partition [62, 79] involves dividing the dataset by
+assigning entire vectors to different nodes (V1-V4 in Figure 1 (a)). This approach simplifies distance computation, with each node communicating with the master node only before and after the calculation. However, it often causes load imbalance, with some nodes becoming overloaded with “hot” partitions, while others remain underutilized, particularly under uneven query workloads. For example, as shown in Figure 1 (a), in the case of an unbalanced load, only W2 and W4 perform the distance computation. In contrast, as shown in Figure 1 (b), dimension-based partition distributes the dataset by splitting the dimensional space across nodes, with each node handling a subset of the vector dimensions (D1-D4 in Figure 1 (b)). This method ensures a balanced load across all nodes regardless of the query patterns, as each node contributes equally to the distance computations.
+However, it necessitates multiple communications between the client and the nodes for each query, increasing the communication overhead and potentially impacting query latency.
+Second, we find that dimension-based partition allows early stopping during distance compu-
+tations. For instance, in Figure 1(b), if the partial distance computed from W1 and W2 exceeds
+the current worst distance, the remaining computations in dimensions W3 and W4 can be safely
+skipped. This early termination enables pipelined processing and pruning techniques, significantly reducing computational burden and accelerating query responses.
+Based on these observations, we present Harmony, a high throughput and robust multi-node
+optimized nearest neighbor search system. It introduces three main innovations. First, Harmony
+integrates vector-based and dimension-based partition into a hybrid index construction framework.
+This approach, guided by a cost model, dynamically adapts to the characteristics of each query and the current cluster state, ensuring efficient query processing and stable performance under various loads. Second, Harmony addresses load imbalance by combining dimension-based and vector-based partition in a hybrid granularity scheme, ensuring efficient load distribution and maintaining high throughput for balanced workloads. Third, Harmony introduces a pruning technique based on the monotonicity of distance computations in dimension-based partition. When partial vector dimensions no longer contribute to the final result, redundant calculations are skipped. This early pruning, coupled with a pipelined execution model, minimizes unnecessary computations and communications, especially for high-dimensional queries.
+Our experimental evaluation on multiple real-world datasets shows that Harmony achieves
+substantial performance gains over state-of-the-art vector databases, with a 4.63×throughput
+improvement on average in four nodes and a 58% improvement over traditional distribution for
+skewed loads. We summarize our main contributions as follows:
+•We observe that dimension-based partition enables an even distribution of computational
+demands. Integrating it with vector-based partition, we propose a multi-granularity approach
+that optimizes resource allocation across nodes, improving system efficiency.
+•We find that dimension-based partition allows early stopping during distance computations.
+We design a pruning strategy that reduces computational and communication overhead by
+utilizing intermediate results at the dimension level across nodes.
+•We conduct comprehensive experiments demonstrating that, compared to the open-source
+system Faiss, Harmony achieves a 4.63×throughput improvement on average in four-node.
+
+
+
+
+2 Background and Related Work
+2.1 Vector Database Systems
+With the rise of deep learning, vectors are now integral to a wide range of applications, including
+search engines [17, 42, 46], e-commerce platforms [44], recommendation systems [40, 43, 47, 68],
+and natural language processing tasks [52, 56, 69, 74, 75]. Vectors serve as representations for
+diverse data types, such as videos, texts, images, and audio. To enhance the performance of these
+applications, efficient vector search becomes crucial, driving the development of optimized vector
+databases [26, 28, 30, 41, 45, 51, 55, 65, 67, 70, 71, 73, 77].
+Vector databases face considerable challenges due to the rapid expansion of vector data. For
+example, the UCI Machine Learning Repository [2] lists over 100 open-source datasets with dimen-
+sions exceeding 100. At the same time, the "online" nature of these systems [21, 31, 35, 54] demands
+that vector searches be completed within milliseconds. This strict latency requirement contrasts
+with the exact search algorithms used in relational databases [18], where most vectors must be
+scanned to retrieve the necessary results.
+To meet these performance demands, vector database systems employ indexes to efficiently
+locate vectors. These indexes generally fall into two categories: graph-based and partition-based.
+Graph-based indexes [23, 24, 26, 27, 33, 51, 59, 60, 77] construct a graph based on vector distances,
+where the query process involves a breadth-first search. Partition-based indexes, such as cluster-
+based [14, 15, 17, 25, 37–39, 71, 78], hash-based [20, 34, 57, 63, 64], and high-dimensional tree-
+based [16, 48, 53, 61] methods, divide vectors into partitions based on distance metrics, enabling
+faster identification of nearest clusters before searching within them.
+Although these indexing techniques improve query speed, they incur additional storage overhead.
+Since full-dimensionality is necessary to compute vector distances accurately, reducing storage costs
+without resorting to lossy compression techniques such as quantization [25] remains a challenge.
+As a result, attention is shifting towards distributed vector Approximate Nearest Neighbor Search
+(ANNS) schemes to address these challenges.
+
+
+2.2 Distributed Solutions in Data Management
+Beyond specialized vector databases, numerous distributed data management systems in both
+graph and relational domains offer valuable insights into handling massive datasets. For instance, graph databases like Neo4j [7], TigerGraph [11], and JanusGraph [1] employ partitioning (or sharding) strategies that split large graphs across multiple machines, aiming to reduce cross-partition edges and data transfers during queries. Similarly, distributed relational databases such as Google Spanner [19], CockroachDB [5], and F1 [58] achieve horizontal scalability by sharding tables across commodity servers, enabling transactional consistency and parallel query execution.
+Distributed query engines like Presto [9], Spark SQL [6], and Apache Drill [4] apply massive parallel processing (MPP) and in-memory computation to further reduce query latencies.
+Although these systems primarily target structured or graph-shaped data, they share common
+design principles that are highly relevant to vector databases. First, they demonstrate the importance of robust data partitioning, where carefully chosen partitioning schemes minimize inter-node communication and balance workloads. Second, they underline the critical role of parallel processing frameworks in reducing query latency and scaling to large datasets. Third, they highlight potential challenges such as load imbalance and excessive data transfers, which can degrade performance if not properly managed. As high-dimensional vector data continues to grow in volume and complexity, leveraging these established techniques—while also addressing the unique aspects of vector data—presents an opportunity to build more efficient and scalable distributed vector database solutions [8, 10, 12, 13, 50, 79].
+3 Motivation 
+3.1 Revisiting Search and Cost Distribution in Distributed Vector Databases
+Motivation 1: Dimension-level pruning. Dimension-level pruning has been shown to be highly
+effective for accelerating vector search in single-machine settings [29, 41]. It exploits the additive
+nature of common distance functions by decomposing the total distance into partial results over
+disjoint subsets of vector dimensions.
+For example, in the case of squared Euclidean distance, given disjoint index sets 𝐼1,𝐼2,...,𝐼𝑀
+partitioning the dimensions, the full distance between vectors p,q ∈R𝑑 can be written as:
+𝐷2 (p,q)=
+𝑀
+∑︁
+𝑘=1
+𝑑2
+𝑘(p,q), where 𝑑2
+𝑘(p,q)= ∑︁
+(𝑝𝑖−𝑞𝑖)2
+.
+𝑖∈𝐼𝑘
+This structure allows the system to prune a candidate q early if the cumulative partial distance
+𝑆2
+𝑘 =
+𝑘
+𝑗=1 𝑑2
+𝑗(p,q)already exceeds the best-so-far threshold 𝜏2, since remaining terms are non-
+negative.
+Empirical effectiveness. We conduct a simple experiment to validate its pruning power. Using
+four groups of dimensions (each covering one-quarter of the full vector), we observe:
+•Nearly 50% of candidate vectors can be pruned after only two groups.
+•Over 80% are pruned by the time the third and fourth groups complete, reaching up to 97.4% in
+our setting.
+These results confirm that dimension-level pruning can eliminate the majority of distance compu-
+tations when applied properly.
+Motivation 2: Cost breakdown and skewed loads effects in distributed vector databases.
+Cost breakdown. We evaluate two commonly used partitioning strategies—dimension-based
+(D) and vector-based (V)—under both blocking (B) and non-blocking (NB) communication modes.
+Blocking communication requires a machine to wait for data from other nodes before proceeding
+with its computation. This is typical in dimension-based partitioning, where each node processes a
+subset of vector dimensions and must receive partial results from others to compute full distances.
+In contrast, non-blocking communication allows a machine to overlap data transfer with local
+computation, improving resource utilization. Experiments are conducted on the Sift1M dataset
+using a five-node cluster (one client and four workers), each equipped with 56 vCPUs and connected
+via 100 Gb/s links. Figure 2(b) presents the relative execution time for each setting, with computation
+(blue), communication (orange), and other overheads (gray) shown. The total height of each bar
+indicates the total execution time, and each component is labeled with its percentage.
+We observe that vector-based partitioning incurs negligible communication overhead under both
+blocking and non-blocking modes. In contrast, dimension-based partitioning benefits significantly
+from non-blocking communication, with an average reduction of about 66% in communication time
+compared to the blocking mode. This is attributed to the frequent exchange and synchronization
+of intermediate results required by dimension-based strategies. The computation overheads are
+similar across all four settings, with vector-based partitioning being slightly more efficient due to
+reduced thread switching and more complete SIMD (e.g., AVX) execution. However, this advantage
+is minimal, and the overall performance difference is primarily driven by the communication
+pattern.
+Stability. We observe a stark contrast in query bandwidth stability under balanced and imbal-
+anced workloads between the two partitioning approaches. Specifically, dimension-based parti-
+tioning delivers a consistently stable query bandwidth, regardless of whether the load is evenly
+distributed across nodes. In contrast, vector-based partitioning achieves 30% higher bandwidth than
+dimension-based partitioning under balanced loads, but its performance degrades substantially
+under load imbalance. With skewed workloads in a five-node setup, vector-based partitioning can
+drop to as low as 26% of the cluster-based approach’s bandwidth, underscoring the trade-off between
+maximizing throughput under balanced conditions and maintaining stability when workloads vary.
+3.2 Challenges
+Distributed vector databases promise scalable and efficient approximate nearest neighbor search(ANNS), but three key challenges must be addressed to realize their potential.
+Challenge 1: Combining partitioning strategies in ANNS. A key challenge is designing an
+indexing scheme that integrates both vector-based and dimension-based partitioning effectively.
+Vector-based partitioning reduces communication overhead, while dimension-based partitioning
+balances workloads. However, merging these strategies requires adaptive mechanisms to exploit their strengths under varying query distributions. Achieving high throughput and stable performance across diverse workloads requires dynamic partitioning policies and runtime optimizations.
+Challenge 2: Efficient query distribution in ANNS. Even with robust partitioning, queries
+must be efficiently distributed across machines to minimize communication and computation
+overhead while ensuring load balancing. Merely splitting queries among nodes does not guarantee the avoidance of bottlenecks. Consequently, innovative query assignment and workload distribution techniques are necessary to allocate queries in a manner that reduces network traffic, prevents node saturation, and maintains low latency. These mechanisms should also adapt to shifting workloads and handle skewed query distributions seamlessly.
+Challenge 3: Effective pruning in distributed environments. While dimension-level prun-
+ing shows strong potential, it becomes less effective in distributed settings due to synchronization overhead. Since pruning decisions require partial results from multiple nodes, the system is bottlenecked by the slowest participant. For instance, if four nodes achieve 10%, 20%, 30%, and 40% pruning respectively, the overall speedup is only 10%, as all nodes must compute before a candidate can be pruned. This highlights the need for distributed-friendly pruning strategies that minimize coordination and enable early termination with low communication cost.
+
+
+4 System Design
+4.1 Overview
+We introduce Harmony, a cluster-based distributed ANNS engine that can address the limitations
+of existing distributed partitioning strategies by integrating multi-granularity partitioning and
+multi-node friendly dimension-level pruning.
+Solution to challenges. Harmony tackles the three major challenges described in Section 3.2
+through the following key ideas.
+1) Adaptive partitioning strategy for optimal throughput and stability. To combine vector-based
+and dimension-based partitioning, Harmony adopts a dynamic approach that uses a cost model to determine the most efficient partition strategy based on the current load distribution. The system balances vector-based partitioning, which reduces communication overhead, with dimension-based partitioning, which ensures workload balance. This adaptive scheme enhances throughput and stability across diverse query workloads, optimizing the benefits of both approaches.
+2) Efficient query distribution with load-aware routing. For efficient query distribution, Harmony implements a load-aware routing mechanism that minimizes communication overhead while ensuring balanced query processing. The system adjusts query assignments based on real-time workload analysis, ensuring nodes are neither overwhelmed nor underutilized. By distributing queries to minimize commnuication overhead and prevent node saturation, Harmony ensures that query execution is both fast and balanced, even under skewed query distributions.
+3) Multi-machine pruning with lightweight pipelines. To tackle the challenge of multi-machine pruning, Harmony introduces a lightweight inter-machine pruning mechanism that propagates partial results and prunes irrelevant computations across nodes. We design a pruning strategy that is well-suited for distributed environments, enabling efficient query execution through early elimination of unnecessary computations. By synchronizing nodes with minimal communica-tion overhead, Harmony reduces redundancy and fully exploits parallelism in large-scale ANNS deployments.
+
+
+Models. 
+Harmony is designed with two key modules: 1 fine-grained query planner (detailed in
+Section 4.2) and 2 flexible pipelined execution engine (detailed in Section 4.3). Figure 3 illustrates the overall workflow and how each module addresses the primary challenges.
+• 1 Load-aware query plan and 2 Query load distribution. These components analyze
+resource usage and query skewness, leveraging a cost model to select between dimension-
+based, vector-based, or hybrid partitioning. Building on the chosen partition strategy, Harmony
+distributes query vectors across nodes according to the anticipated workload, ensuring balanced resource utilization.
+• 3 Pipeline querying and 4 Dimension-based pruning. To avoid parallel processing of all
+vector dimensions at each node, these components adopt a pipeline-based flow. Partial results
+are passed sequentially along nodes to avoid duplicative work on candidates with pruning
+potential. As partial results accumulate, vectors exceeding the pruning threshold are discarded
+before reaching other nodes.
+These components work together to adaptively partition data based on the current workload
+and exploit dimension-level pruning, ensuring robust performance and reduced query latencies
+across diverse high-dimensional scenarios.
+
+
+Novelties. Harmony offers three key innovations:
+•Adaptive index construction. Harmony adopts an adaptive indexing approach that dynam-
+ically adjusts the index structure based on workload characteristics. This ensures efficient
+handling of varying query types and workloads, maintaining high performance across scenarios.
+•Load-aware partitioning for balanced distribution. By integrating dimension-based and
+vector-based partitioning, Harmony ensures that vectors are distributed across nodes to minimize load imbalance. This ensures stable performance under skewed loads while preserving high throughput for balanced workloads.
+•Dimension-level pruning. Harmony incorporates dimension-level pruning in its query pro-
+cessing pipeline. By executing partial distance calculations across nodes, vectors that cannot
+exceed the current best threshold are pruned early, reducing unnecessary computation and
+communication, especially for high-dimensional queries.
+
+
+
+
+
+
+4.2 Fine-grained Query Planner
+To achieve optimal partitioning and query strategy, we introduce a cost model that evaluates
+computational and communication overhead during execution. Table 1 shows the key variables
+and metrics used in the cost model . Like traditional databases, computational and transmission
+overheads can be efficiently estimated during the initial query setup. For instance, lightweight
+metrics such as the number of cluster centers in distance calculations or the dimensionality of
+query vectors allow the cost model to be computed with minimal overhead.
+4.2.1.
+Cost model. 
+Let Q= {𝑞1, 𝑞2, ..., 𝑞|Q|} be the set of query vectors and N the number of nodes.
+
+
+Query cost. 
+For each query 𝑞 ∈Q, we consider the joint processing over all pairs of dimension
+and vector partitions defined by the plan 𝜋. 
+The per-query cost is:
+C𝑞(𝜋)= Computation cost (Load)--> ∑︁𝑑∈Bdim (𝜋) ∑︁𝑣∈Bvec (𝜋) Ccomp (𝑑,𝑣,𝑞) +  Communication cost --> ∑︁ 𝑑∈Bdim (𝜋) ∑︁ 𝑣∈Bvec (𝜋) Ccomm (𝑑, 𝑣, 𝑞)    
+
+
+Imbalance factor. 
+We define Load(𝑛, 𝜋) as the total computation cost assigned to 𝑛(𝑑, 𝑣). 
+For each node 𝑛, the load is computed by summing up 𝑐comp (𝑑, 𝑣, 𝑞) over all queries 𝑞 assigned to 𝑛.
+The imbalance factor I(𝜋), also called variance, is defined via the standard deviation:
+I(𝜋) = 1/𝑁 ∑︁𝑛=1 to 𝑁 [Load(𝑛,𝜋)− bar_𝐿]^2, where bar_𝐿 = 1/𝑁∑︁𝑛=1 to N Load(𝑛, 𝜋).
+
+A larger imbalance implies that certain nodes may overload.
+
+Overall cost function. 
+We combine the per-query costs and imbalance term into a single end-to-end objective:
+C(𝜋,Q) = ∑︁𝑞∈Q C𝑞(𝜋) + 𝛼 × I(𝜋)
+
+Here, 𝛼 is a learned weight that reflects how much system performance is affected by load imbalance,
+given the current hardware configuration. Unlike fixed penalties, Harmony adapts 𝛼 based on
+offline profiling across heterogeneous cluster setups. For example, if one of the nodes is significantly
+slower than others, 𝛼 will increase to penalize load skew more heavily, capturing its impact on
+overall query latency.
+
+
+Example application. 
+Figure 4 (a) illustrates how Harmony uses the cost model to change partition strategies. 
+In initial plan 𝜋 where Bdim (𝜋)= 6 and Bvec (𝜋)= 1, the average computation and 
+communication costs per query are ccomp = 80 ms and ccomm = 40 ms, respectively. 
+The imbalance factor I(𝜋)is 0, and the learned 𝛼 based on hardware profiling is 0.3 ms, 
+leading to a total cost 120 ms. Since communication dominates and imbalance contributes minimally, 
+the cost model suggests increasing vector partitions to 2 and reducing dimension partitions to 3. 
+After adjustment, computation and communication costs become c′ = 80 ms and c′ comp comm
+= 20 ms, with I(𝜋′)= 30 and the same 𝛼. The total cost drops to 109 ms, confirming the new partitioning is more
+efficient under the model.
+Partitioning strategy explanation. Harmony’s partitioning scheme is derived based on the
+number of machines specified by the user. The scope of our strategy spans both vector-level and
+dimension-level granularity. The index is first partitioned into 𝑁 dimension-based blocks, where
+each partition receives a subset of dimensions proportional to the compute capacity of its assigned
+machine. In homogeneous clusters, this typically corresponds to assigning each machine ⌈𝑑/𝑁⌉
+dimensions (i.e., Bvec (𝜋)= 1) to maintain balanced computation. Partitioning is then refined
+through the cost model. Based on past queries, Harmony estimates the expected imbalance I(𝜋)
+of a given plan and adaptively increases the number of vector partitions Bvec (𝜋)to compensate,
+iteratively searching for a configuration that optimizes end-to-end cost.
+Drawback of partition based on only vectors. While pure vector-level partitioning can
+also incorporate historical query patterns (e.g., assigning hot vectors more evenly), it lacks fine-
+grained adaptability. For instance, if past queries show that 20% of the vectors dominate 80% of
+computations, a vector-only scheme may distribute them evenly. However, if future queries deviate
+from this pattern, load imbalance may re-emerge. In contrast, Harmony’s hybrid partitioning
+allows dimension-level splits within each vector group, ensuring that even under highly skewed
+workloads—e.g., when queries target only vectors from 𝑉1 in Figure 4 (a), multiple machines (e.g., 𝑀1–𝑀3) can still contribute computation
+4.2.2 Query load distribution. 
+Figure 4 (b) illustrates how queries are distributed. First, after the
+cost model analyzes the workload and finalizes a partition plan 𝜋, we obtain a grid of dimension
+splits Bdim (𝜋)and vector splits Bvec (𝜋). As shown in Figure 4 (a), dimension partitions {D1,D2,D3 }
+and vector partitions {V1,V2 }, result in blocks {V1D1,V1D2,...}. Each machine in the cluster
+(𝑀1–𝑀6) holds one of these blocks completing the base vector distribution.
+Second, after distributing the base vector, Harmony completes the query load distribution when
+the query vector is received, as shown in Figure 4 (b):
+(1) Identify cluster centroids (purple table). Like many cluster-based ANNS engines, Har-
+mony first retrieves the relevant centroids on the client side to map each query 𝑞𝑖 to the
+associated portion of the base vector.
+(2) Map queries to vector-based blocks (blue table). After retrieving the centroids, Har-
+mony determines which vector partitions Bvec (𝜋)each query should visit. For example, in
+Figure 4(b), 𝑄1 is mapped to V1.
+(3) Combine with dimension splits and map to machines (orange and green tables).
+Once Harmony determines the vector partitions Bvec (𝜋)for each query, it splits the queries
+based on dimension partitions Bdim (𝜋). For example, 𝑄1 mapped to V1 will be split into
+𝑄1𝐷1, 𝑄1𝐷2, and 𝑄1𝐷3 corresponding to dimension partitions {D1,D2,D3}. These query
+chunks are routed to corresponding machines for partial distance computations. As shown
+in Figure 4(b), blocks like V1D1, V1D2, and V1D3 are assigned to 𝑀1, 𝑀2, and 𝑀3. This
+ensures 𝑄1𝐷1, 𝑄1𝐷2, and 𝑄1𝐷3 are processed in parallel on separate machines. By evenly
+distributing these workloads, Harmony avoids bottlenecks and fully utilizes cluster resources.
+Advantages. Because the blocks in Bdim (𝜋)×Bvec (𝜋)are evenly distributed among machines,
+the four queries fully utilize all six nodes. No machine handles a disproportionately large portion
+of the dataset, resulting in balanced load and higher throughput.
+Time complexity. The time complexity of Harmony’s query distribution is determined by two
+factors: centroid assignment and query distribution across machines.
+1. Centroid Assignment (Computation overhead). For 𝑄 query vectors with 𝐷 dimensions and 𝑁𝐶
+base centroids, finding the closest centroids costs 𝑂(𝑄 ×𝑁𝐶 ×𝐷2), a standard operation in most
+ANNS engines without additional overhead specific to Harmony.
+2. Query Distribution (Communication overhead). After centroid assignment, each query vector
+is distributed across machines for partial distance computations. Assume a query vector needs
+to interact with 𝑉 machines. With Harmony, this number increases to 𝑉 ×𝐵, where 𝐵 is the
+number of dimension-based splits Bdim (𝜋). This finer-grained partitioning introduces additional
+communication overhead due to increased cross-machine interactions, which we analyze in detail
+in Section 4.3 and further validate experimentally in Section 6.2.
+Space complexity. Harmony’s space requirements are minimal as each base vector is stored on
+one machine, eliminating redundancy. The query set is typically small compared to base vectors,
+so storing and routing query splits incur negligible space costs. These space requirements ensure
+Harmony can scale effectively without significant memory consumption. We further validate this
+claim in Section 6.4.2.
+
+
+4.3 Flexible Pipelined Execution Engine
+Harmony leverages multiple machines to handle parts of a query’s vectors or dimensions, enabling distributed pruning. However, this approach presents a challenge mentioned in Section 1: when each machine computes partial distances in isolation, it loses the ability to prune candidates based on results from other machines.
+Solution. To resolve this, Harmony adopts a pipelined execution scheme, ensuring once a
+candidate vector or part of its dimension is deemed unpromising, no further machines need to
+process it.
+Algorithm 1 illustrates how Harmony orchestrates vector-level and dimension-level distance
+computations in a pipeline. We first describe the algorithmic structure, then highlight the key lines.
+(1) Prewarm stage (Lines 1-5). PrewarmHeap(𝑄,𝐾)calculates initial distances for a subset of
+queries stored in the client node, including the centroid and a few other vectors. This populates
+a max-heap of size 𝐾, providing an early pruning threshold.
+(2) Vector pipeline (Lines 13–18). VectorPipeline(𝑄𝑣,𝐷𝐿𝑖𝑠𝑡)iterates over each vector partition
+Vin VList. Within a single vector-based search, it invokes the dimension pipeline (Line 15)
+to handle partial distance computations. After processing each vector partition, the pipeline
+updates pruning thresholds and discards queries no longer qualifying for the top-𝐾 set. This
+ensures each machine specializes in searching a particular vector partition, ensuring parallelism
+while respecting the global pruning condition.
+(3) Dimension pipeline (Lines 6–12). DimensionPipeline(𝑞,𝐷𝑆𝑒𝑡)scans each dimension block
+in Bdim (𝜋)sequentially. For each block, the dimension pipeline computes a partial distance and
+compares it to the current pruning threshold. If the distance exceeds the threshold, the query is
+pruned immediately, skipping further dimensions. Otherwise, the pipeline updates the threshold
+to reflect the partial result, potentially lowering it for subsequent blocks. This fine-grained
+control allows unpromising queries to exit early, minimizing redundant computations across
+the cluster.
+Complexity. We analyze Harmony’s complexity under balanced load. Let 𝑄 denote the number
+of query vectors, 𝑁𝐵the number of base vectors (data points), and 𝐷 the dimensionality of each
+vector, with distance computations costing up to 𝑂(𝐷2)in the naive case. Additionally, let 𝑛list
+denote the total number of clusters (lists) and 𝑛probe the number of probed clusters per query. These parameters define the computational and communication load across vector database.
+Time Complexity. In a naive (centralized) scenario, one might compute 𝑂(𝑄 ×𝑁𝐵×𝑛probe/𝑛list ×
+𝐷)total operations. However, we typically distribute workload across Bvec (𝜋)×Bdim (𝜋)machines, where the total number of machines is specified by the user. Given this constraint, we select a suitable decomposition of Bvec (𝜋)and Bdim (𝜋)to balance workload and communication cost.
+Under balanced load, each machine handles:
+𝑄 ×(𝑛probe/𝑛list)×𝑁𝐵 ×𝐷
+Bvec (𝜋)×Bdim (𝜋).
+Thus, the final per-machine cost scales as 𝑂 𝑄×𝑛list ×𝑁𝐵×𝐷
+𝑛probe Bvec (𝜋)Bdim (𝜋). Since the average computation
+cost per machine depends only on the total number of machines (i.e., Bvec (𝜋)Bdim (𝜋)), it does not
+vary significantly across different indexing strategies. Therefore, in our cost model, computation
+complexity is not the determining factor for choosing a particular partitioning scheme.
+Communication Overhead. On average, each query interacts with 𝑛probe ×Bvec (𝜋)
+𝑛list vector partitions.
+Each partition has Bdim (𝜋)dimension blocks. The number of communication required is Bdim (𝜋)
+times greater, but the amount of transfers remains constant. Consequently, the communication for
+query distribution grows proportionally to:
+𝑁𝐵
+Bvec (𝜋) × 𝑛probe × Bvec (𝜋)
+𝑛list
+×𝐷 × Bdim (𝜋).
+Thus, the total communication cost is proportional to the number of dimension-based blocks
+Bdim (𝜋), since each block contributes a separate portion of the distance result to be transmitted.
+As a result, partitioning by dimensions—while beneficial for balancing computation—can increase
+communication overhead. Therefore, Harmony must carefully balance the trade-off between load
+balancing and transmission cost when choosing the partitioning strategy.
+Space Complexity. Each of the 𝑁𝐵base vectors is split among Bvec (𝜋)(vector) ×Bdim (𝜋)(dimen-
+sion) blocks. Thus, each block stores roughly
+𝑁𝐵 ×𝐷
+Bvec (𝜋)×Bdim (𝜋)
+elements, giving total storage of 𝑁𝐵 ×𝐷 (no duplication). Intermediate query results are small
+compared to the raw dataset and can be ignored in practice. Consequently, the space cost remains
+𝑂(𝑁𝐵 ×𝐷), matching standard distributed systems without extra replication. Therefore, space
+complexity is not the determining factor for choosing a particular partitioning scheme.
+Example. Figure 5 shows an example of pipeline and pruning strategy for Harmony’s vector
+and dimension granularity. Assuming query vectors 𝑄1−𝑄6 need to compute distances with base
+vector blocks 𝑉1,𝑉2.
+Vector-level pipeline and pruning. In the vector-level pipeline (Figure 5 (a)), queries are processed
+in batches corresponding to vector partitions (Bvec (𝜋)). For example, during Stage A, queries
+𝑄1–𝑄3 are assigned to vector partition 𝑉1, while 𝑄4–𝑄6 are assigned to 𝑉2. Each batch completes
+its initial distance calculations and updates the global pruning condition by refining the max-heap
+threshold. This ensures that subsequent query batches (𝑄4–𝑄6 and 𝑉1 in Stage B) benefit from
+a tighter pruning threshold, reducing unnecessary computations. Iteratively refining the heap
+after processing each batch, the vector-level pipeline achieves efficient pruning while maintaining
+parallelism across vector partitions.
+Dimension-Level Pipeline. In the dimension-level pipeline (Figure 5(b)), each vector’s dimensions
+are distributed across machines, ensuring no multiple dimensions are processed simultaneously.
+This design guarantees dimension-wise computations proceed in a pipeline fashion, enabling
+effective pruning.
+In Stage X, each machine begins processing the first assigned dimension block of the query.
+For instance, 𝑄1 begins with 𝐷1 on 𝑀1, 𝑄2 starts with 𝐷2 on 𝑀2, and 𝑄3 with 𝐷3 on 𝑀3. After
+computing the partial distance for the first block, intermediate results are accumulated and compared against the global pruning threshold. If the accumulated distance exceeds the threshold, the query is pruned early, preventing further computations for the remaining dimensions.
+In Stage Y, machines process the next dimension blocks while respecting the updated pruning
+conditions. For example, 𝑄1𝐷2 is sent to 𝑀2, 𝑄2𝐷3 to 𝑀3, and 𝑄3𝐷1 to 𝑀1. During this stage,
+the partial results computed in Stage X are reused and incremented with the newly calculated
+distances from the current dimension block. The pruning threshold is checked again, ensuring no unnecessary computation for unpromising queries.
+Between stages, workers transmit partial results that are lightweight compared to the original
+vectors, incurring minimal bandwidth overhead. Furthermore, by asynchronously interleaving
+the processing of different queries—e.g., distributing dimensions of the same query across non-
+consecutive stages—the transmission of partial results no longer blocks the critical computation path.
+Each stage proceeds independently without stalling on others, effectively decoupling computation from communication. This design minimizes communication overhead in practice; we analyze the detailed cost breakdown of this optimization in Section 6.3.1.
+This pipeline ensures that, at each stage, dimensions for a given query are separated across
+machines, eliminating overlap in computation. By leveraging the distribution of dimensions across nodes, Harmony avoids synchronization overhead typically required in dimension-partition implementations. This approach maximizes pruning while minimizing inter-machine communication and redundant calculations.
+
+
+Advantages. 
+By combining vector-level and dimension-level pipelines, Harmony achieves
+coarse-grained and fine-grained pruning in a single framework. Specifically, the vector-level
+pipeline updates a global threshold after each batch, preventing unnecessary computations for
+
+
+subsequent ones. Meanwhile, the dimension-level pipeline processes dimension blocks in sequence, discarding queries whose partial distance exceeds the threshold. This dual-stage approach exploits the hierarchical distribution of data and queries, minimizing computation and communication overhead. Unlike previous methods that restrict dimension-based pruning to a single node [29], Harmony distributes dimensions across machines, eliminating interrupt-driven pruning checks and reducing synchronization overhead. This design also facilitates integration with hardware accelerations (e.g., SIMD), as the dimension-level pipeline decouples partial result transmissions from compute operations. Queries are pruned in real time, the workload is balanced across machines, and the system scales efficiently for large-scale ANNS.
+Load Balancing Strategies. Although the initial distribution ensures balanced workloads across
+machines, pruning introduces imbalance over time. This occurs because dimensions processed
+later in the pipeline are more likely to be pruned, as discussed in Section 3.1. Resulting in reduced computation for some machines while others experience heavier loads. To address this, Harmony dynamically adjusts the execution order of dimensions to reduce load imbalance. For example, if the machine responsible for 𝐷1 (e.g., 𝑀1) becomes overloaded, subsequent queries (e.g., 𝑄2) are reconfigured to process 𝐷1 last. As pruning is more effective in later stages, this adjustment significantly reduces the burden on overloaded machines.
+In the example shown in Figure 5(b), 𝑄2’s dimension 𝐷1 is deferred to the final stage, allowing
+earlier stages to prune unpromising queries and alleviate the load on 𝑀1. This adaptive scheduling ensures no machine becomes a bottleneck, maintaining balanced query execution and improving throughput.
+This type of adaptive scheduling is not feasible under vector-level partitioning. Since vector-
+based schemes rely on a global Top-𝐾 pruning condition, all machines apply the same pruning
+threshold uniformly. As a result, their pruning rates are fixed and cannot be selectively adjusted
+across machines. In contrast, Harmony’s dimension-level scheduling allows fine-grained control
+over pruning order, enabling flexible load redistribution and improved throughput.
+
+
+
+
+4.4 Applicability of Harmony
+Capability with different index methods. Harmony distributes the distance computation of
+a single query vector across multiple machines, making it well-suited for ANN algorithms with
+minimal inter-node dependencies during search. It naturally applies to cluster-based [14, 15, 17, 25,
+37–39, 71, 78], hash-based [20, 34, 57, 63, 64], and high-dimensional tree-based [16, 48, 53, 61]
+methods, where candidates can be evaluated in parallel. Harmony is therefore free to partition and
+perform queries on these indexes at the vector and dimension levels. However, it is less effective
+for graph-based indexes [23, 24, 26, 27, 33, 51, 59, 60, 77], which require sequential path traversal,
+making parallelized distance computation inefficient.
+Applicability to diverse scenarios. Harmony is particularly effective in scenarios with skewed
+workloads, where distributed load balancing is essential for maintaining system throughput. It
+also benefits tasks involving dimension-level pruning, where only a subset of features contributes
+significantly to the final distance, allowing early termination of computation. Moreover, because
+Harmony’s core modification is applied at the fundamental level of distance computation, it remains
+orthogonal to the upper-layer query logic, making it compatible with hybrid query types such as
+scalar filters and range conditions.
+
+
+
+
+5 Implementation
+Harmony is implemented in C++20 with 6000 lines of code. It leverages modern C++ features, such
+as compile-time computation and zero-cost abstractions. It also employs OpenMPI for inter-node
+communication and Intel MKL for efficient distance computations.
+To support fine-grained partitioning strategies such as dimension-level decomposition, Harmony
+extends the traditional master-worker architecture by introducing a lightweight synchronization
+mechanism for partial result exchange. During query execution, the master node maintains the
+global top-𝑘heap and periodically updates pruning thresholds, which are broadcast to workers. Each
+worker performs local distance computations based on its assigned vector or dimension slice, and
+asynchronously communicates intermediate results using non-blocking MPI operations (MPI_Isend
+/ MPI_Irecv). This design allows communication and computation to be effectively overlapped,
+reducing idle wait time and minimizing the synchronization cost introduced by dimension-level
+partitioning. Furthermore, the architecture remains modular—only the distance computation and
+coordination logic are extended, preserving compatibility with existing indexing methods and
+query planners. Within each node, distance calculations are parallelized using OpenMP, while Intel
+MKL accelerates core operations such as L2 distance and inner product.
+Parameters. Harmony is built on top of Faiss and provides the same set of basic interfaces [e.g.,
+nlist, nprobe, dim], allowing users to adopt it without concern for internal implementation details.
+In addition, it introduces a few distributed-specific parameters to support partitioned execution in
+large-scale environments. These commonly used parameters are defined as follows:
+•–NMachine [nargs=1]: Specify the number of nodes involved in the distributed index.
+•–Pruning_Configuration[nargs=0..1]: Enables or disables vector and dimension-level prun-
+ing.
+•–Mode [Harmony, Harmony-vector, Harmony-dimension]: Specify the mode.
+6 Evaluation
+6.1 Experiment Setup
+Methodology. We primarily compare Harmony against Faiss [25], a state-of-the-art single-node
+ANNS engine, using its IVF and IVFPQ algorithms. To provide a comprehensive evaluation, we
+further include both distributed and single-node baselines: random-shard + HNSW [51] and random-
+shard + KNN; Auncel [79], a distributed method with accuracy guarantees; and several strong
+single-node alternatives, including HNSW with quantization and DiskANN [36]. We also evaluate
+two internal variants of Harmony: Harmony-vector, which uses vector-based partitioning, and
+Harmony-dimension, which partitions by feature dimensions. All methods adopt the same clustering
+algorithm and number of clusters to ensure fair comparison. After cluster construction, each
+approach applies its own distribution strategy. Harmony leverages a skew-aware cost model as
+described in Section 4.2.
+Datasets. We use ten open-source datasets of varying sizes and dimensions, as shown in Table 2.
+These datasets are created by embedding various types of data (time series, audio, image, word
+vectors, and text) with different dimensions, providing both data and query vectors. They have been
+widely evaluated by many ANN systems [17, 77] and algorithms [26, 29, 51]. We expand the Star
+Light Curves and Hand Outlines datasets to ensure that they contain sufficient data for distributed
+processing while satisfying the base distribution.
+Platform. We conduct a standard performance evaluation of Harmony on a distributed system
+consisting of 20 nodes. Each node is equipped with an Intel(R) Xeon(R) Gold 6258R CPU, featuring
+28 cores and 56 threads, and is connected to 256GB of global memory in a NUMA configuration.
+The nodes are interconnected via high-speed 100Gb/s networking, and the operating system used is
+CentOS Stream 8. Each node supports AVX-512, making it suitable for high-performance distributed
+workloads.
+6.2 Overall Performance
+6.2.1 QPS-recall trade-off. In this section, we analyze the trade-off between query per second
+(QPS) and recall when comparing Faiss with Harmony in different workloads. We test Harmony on
+four worker nodes and use Faiss as a baseline on a single node. For two large datasets, SpaceV1B
+and Sift1B, the single-node solution Faiss and the 4-node solution are unable to handle search
+requirements due to their size. We employ Harmony with 16 nodes for distributed search. To
+simulate realistic skewed workloads, we first perform a pre-query phase for each index using a
+workload with variance = 500 (as defined in Section 4.2.1), allowing each method to construct its index based on this query distribution. We then evaluate all methods using test workloads with
+both variance = 0, TopK=10 and variance = 500, TopK=100 (and TopK=10 in Appendix A) to assess
+their performance under balanced and skewed conditions. The results are shown in Figures 6 and 7.
+We have the following three findings. First, by combining with dimension-based pruning, all
+three distribution strategies in Harmony benefit from pruning optimization, achieving an average
+speedup of 4.12×over Faiss, exceeding the theoretical 4×ceiling under ideal conditions. Among
+them, Harmony further improves performance by pipelining pruning and communication, reaching
+an average speedup of 4.93×. However, Harmony-vector does not show a similarly significant
+improvement because dimension-level pruning introduces new load imbalance issues, as discussed
+in Challenge 3, which weakens the pruning benefits. Second, when the recall requirement is below
+99%, the Harmony-Vector partitioning shows the optimal performance. This is because the speedup
+for Harmony-Dimension and Harmony partitioning is limited under lower precision, and the
+overhead from additional distance computations further impacts their performance. Third, in
+imbalanced workload scenarios, Harmony-Vector suffers from a significant performance drop—its
+QPS decreases by an average of 42% compared to balanced workloads. In contrast, Harmony and
+Harmony-Dimension maintain relatively stable QPS, demonstrating better robustness to load skew.
+This is because, beyond the intrinsic limitations of Harmony-vector itself, Harmony is able to
+dynamically rebalance workloads during execution while preserving pruning effectiveness. In
+contrast, Harmony-vector cannot translate its pruning rates into effective QPS improvement under
+skewed loads, as the final system throughput remains bottlenecked by the slowest group
+
+
+6.2.2 Search performance under skewed workloads. We conduct experiments on four distinct nodes,
+examining three different strategies of Harmony under varying levels of load imbalance. To simulate
+realistic query patterns, we first build a historical query workload with an average variance of
+500 in per-machine load. Index partitions are then initialized based on this historical distribution.
+Specifically, Harmony-dimension partitions the index purely by dimensions, ignoring workload
+patterns. Harmony-vector distributes clusters by evenly assigning frequently accessed clusters
+across machines according to the observed query frequencies. Harmony applies the cost model
+described in Section 4.2.1 to determine a hybrid partitioning of vector and dimension blocks. During
+execution, queries are processed using the pipelined strategy described in Section 4.3. The final
+results are shown in Figure 8.
+First, we observe that the traditional vector partition does not adapt well to load imbalance
+scenarios. As the load becomes more imbalanced, the average QPS decreases 56% on average. Second,
+Harmony and Harmony-dimension partitioning (dim) both handle imbalance more favorably,
+showing no clear performance degradation during load skew changes. Although the dimension-
+based approach is more stable due to its absolute partitioning principle, the hybrid approach in
+Harmony (balancing dim and vector partitioning adaptively) remains advantageous. Even when
+the load is extremely imbalanced, Harmony outperforms the dimension-based partitioning by 91%,
+demonstrating the advantage of our cost model. Third, upon further inspection of these datasets,
+we notice that Harmony retains its advantage consistently for larger-sized vectors or higher feature
+dimensions. As complexity grows and distribution skew worsens, our adaptive strategy in Harmony
+continues to leverage the synergy between dimension-split and vector-split, thus providing robust
+performance across varying degrees of imbalance.
+6.3 Performance Ablation Study
+6.3.1 Time breakdown. We analyzed the time spent in various stages of the query process, including
+data communication, computation, and other overhead. The results are shown in Figure 9.
+We have the following three key findings. First, except for Harmony-vector, both Harmony and
+Harmony-dimension incur communication overhead. Specifically, Harmony-dimension has a higher
+communication overhead due to more dimension slicing. This is evident as the communication time
+is larger in Harmony-dimension compared to Harmony, which has less dimension partitioning.
+Second, despite the similarity in computation overhead between Harmony-dimension and Harmony-
+vector, Harmony has a lower computational overhead compared to the other two. This is because
+Harmony introduces a pruning module, which will be analyzed further in Section 6.3.3, where
+we discuss pruning ratios for each module. Third, the main overheads for all three modules are
+concentrated in commnuication and computation, and the communication overhead is independent
+of dimensions, meaning that communication overhead is significantly lower than computation
+overhead in datasets with larger dimensions. For example, in the 128-dimensional Sift1M dataset,
+communication overhead is much higher compared to the 420-dimensional Msong dataset.
+6.3.2 Contribution of optimization techniques. To understand the contribution of each component
+in Harmony, we measure the speedup provided by its key features: balanced load, pipeline and
+synchronous execution, and pruning in 4 nodes. By isolating these components, we assess their
+effects on system performance. Experimental results are shown in Figure 10.
+We have three main findings. First, on average, each optimization technique provides a perfor-
+mance improvement, with balanced load yielding a 1.75×increase, pipeline and asynchronous
+execution achieving a 1.25×improvement, and pruning offering a 1.51×enhancement in throughput.
+Second, the performance gain comes from pruning, aligning with the findings in Section 3.1. This
+demonstrates that pruning is an impactful optimization technique for improving Harmony’s query
+throughput. Third, for the Sift1M dataset, the performance improvement from balanced load and
+pipeline execution is less pronounced. This is due to the relatively uniform distribution of the load, where the benefit of load balancing and asynchronous execution is somewhat diminished. However,
+pruning still leads to a clear throughput improvement, indicating its robustness in optimizing query
+performance regardless of data distribution.
+6.3.3 Pruning ratio breakdown. We measure the pruning strategy discussed in Section 4.3 to
+evaluate its effectiveness in reducing computational overhead. In this experiment, we perform a
+dimensional split of size 4 and apply the pruning strategy to assess its impact on query performance.
+The results are shown in Table 3.
+We have the following three observations. First, later slices exhibit better pruning rates. Specifi-
+cally, the average pruning ratio for the second slice is 33.61%, for the third slice is 66.15%, and for
+the fourth slice is 92.33%. This is because subsequent query slices benefit from the results of earlier
+slices. As discussed in Section 3.1, later slices can achieve better pruning thresholds due to the
+accumulation of query results. Second, pruning rates vary significantly across different datasets. For
+instance, in the Glove1.2M dataset, the third slice achieves only a 30.71% pruning rate, while in the
+Star dataset, it reaches 95.23%. This variance is mainly due to the differences in dataset distributions,
+where some datasets are more easily pruned than others. Third, the pruning rate in the final slice
+consistently exceeds 80%. This indicates that the vast majority of distance computations do not
+require the use of the last dimension, which aligns with our analysis in Section 3.1. This highlights
+that most vectors are pruned by the time the final slice is reached.
+
+
+6.4 Index Build Experiments
+6.4.1 Index build time. We measure the time and space overhead of constructing indexes using
+Harmony and Faiss in Appendix B.
+6.4.2 Index space overhead. In this experiment, we compare the space overhead of Harmony’s
+index with Faiss and baseline configurations. Efficient use of memory is critical for large-scale ANNS
+systems, and this experiment quantifies the storage efficiency of Harmony’s hybrid partitioning
+and pruning mechanisms. The results are shown in Table 4.
+We identify the following three key points. First, the index overhead is proportional to both
+the dataset size and its dimensions. For example, the space used by Msong is 3.2 times larger
+than that of Sift1M, which aligns with their respective dataset sizes (dimension ×dataset size).
+Second, all three partitioning schemes occupy about 1/4 of the space of Faiss (single-machine index),
+suggesting that distributed indexing does not require significant additional space overhead. Third,
+both Harmony and Harmony-dimension incur some additional space overhead, but this overhead
+is minimal, representing only about 2% of the original space size.
+6.5 Additional Baselines
+We further compare Harmony against a broader set of baselines, including two representative
+graph-based indexing schemes for large-scale data: (1) HNSW with random sharding across four
+nodes, and (2) single-node HNSW combined with Product Quantization (HNSW+PQ). In addition,
+we include (3) KNN without indexing, executed across four nodes with random sharding. These
+configurations provide a fair basis for comparison with Harmony. The experimental results are
+shown in Figure 11.
+Random Shard + HNSW. We randomly partition the dataset across multiple nodes and build a
+local HNSW graph on each machine independently using the Faiss HNSW index implementation.
+In the four-node setting, we observe that this approach is on average 53% slower than Harmony and
+Harmony-Vector under recall = 99.99%. The performance gap arises because HNSW requires each
+machine to independently traverse its own entry points, leading to redundant path exploration and
+increased total computation across nodes. However, at lower recall levels, HNSW with random
+sharding can outperform Harmony in terms of QPS, as its graph structure allows for fast approximate
+navigation without scanning large candidate lists.
+HNSW with quantization. To reduce memory usage on single nodes, we also evaluate HNSW
+combined with product quantization (HNSW-PQ), using Faiss’s HNSWPQ index to build compressed
+graphs. However, as shown in Figure 11, HNSW-PQ fails to achieve high query throughput (QPS)
+compared to memory-resident approaches. Even though it can reach over 98% recall at TopK = 100
+on several datasets, the QPS remains low due to the additional decoding overhead and less efficient
+distance computations introduced by quantization. Moreover, at smaller TopK values such as TopK
+= 10, HNSW-PQ is less effective—it cannot maintain high recall under tight accuracy constraints,
+with recall plateauing around 93% in our tests. This confirms that quantization introduces trade-offs
+that are particularly pronounced under high-precision, low-TopK settings.
+Random Shard + KNN. To further evaluate the effectiveness of Harmony under ultra-high
+precision requirements, we conduct a comparison against brute-force KNN search. In this experi-
+ment, we directly search the vector dataset without any index structures. Specifically, we measure
+and compare the QPS–Recall performance in the regime where recall exceeds 0.99. The results
+demonstrate that brute-force KNN can outperform Harmony in extremely high-precision scenarios
+on low-dimensional datasets such as Sift1M. However, as dimensionality increases—as seen in
+the Msong dataset—the QPS of KNN drops significantly. This highlights the necessity of building
+indexing structures in high-dimensional vector search, where exhaustive methods quickly become
+inefficient.
+Comparison with disk-based solutions. Disk-based solutions offer another approach to
+scaling large-scale vector search by storing indexes on secondary storage rather than fitting them
+entirely in memory. To provide a comprehensive comparison, we also evaluate DiskANN [36], a
+representative disk-optimized approximate nearest neighbor (ANN) system. DiskANN builds a
+navigable small-world graph and dynamically fetches vector data from disk during query processing
+to minimize memory usage. In our evaluation, we configure DiskANN to cache only 1/100 of the
+vectors in memory, with the remaining data accessed from disk during search. Under this setup,
+we find that DiskANN achieves a QPS that is 12.4% that of Harmony when targeting 99% recall,
+highlighting the significant throughput advantage of memory-resident approaches in high-accuracy
+regimes.
+Comparison with Auncel. Auncel [79] focuses on handling distributed vector queries with
+low search load under specific precision requirements. It uses a fixed partitioning strategy similar
+to Harmony-vector, distributing the query load across the system. However, Auncel’s performance
+in load balancing is not optimal under skewed workloads, which is similar to the behavior of
+Harmony-vector. Experimental results show that under a workload with query variance = 500,
+Auncel is 22% slower than Harmony.
+6.6 Additional Discussion
+Impact of dimensions and dataset size on harmony performance. We construct datasets that
+follow a Gaussian distribution, with dimensions ranging from 64 to 512 and sizes varying from
+250K to 1M, using four nodes. The speedup achieved by Harmony is shown in Figure 12 (a).
+We have three key findings. First, as both the dataset size and dimension increase, performance
+improves. Specifically, for each doubling of the dimension, the speedup increases by 26.8%, and for
+each doubling of the dataset size, the speedup increases by 25.9%. Second, in large datasets (1M,
+512 dimensions), Harmony shows a speedup greater than the number of machines. This is due to
+the introduction of pruning techniques, which reduce computational overhead. Third, Harmony’s
+performance is suboptimal for smaller datasets, which is attributed to the increased communication
+overhead that dominates the overall performance in such cases.
+Scalability. To validate the scalability of Harmony, we perform experiments testing its per-
+formance across different machine configurations: 4, 8, and 16 nodes. The speedup achieved by
+Harmony is shown in Figure 12 (b).
+We have three key findings. First, the group-based partitioning method consistently demonstrates
+a speedup greater than the number of machines, owing to the pruning design, which effectively
+reduces computational overhead. Second, the vector-based partitioning achieves performance close
+to the number of workers, as it does not introduce additional overhead and scales linearly with
+the number of workers. Third, the dimension-based partitioning method exhibits an increase in
+performance as the number of workers grows, followed by a decline. This occurs because as the
+number of dimensions increases, communication overhead grows, which eventually reduces the
+overall performance gain.
+Peak memory usage. To evaluate memory efficiency during query execution, we measure the
+peak memory consumption of Harmony and compare it to baseline partition methods in 4 nodes in
+Appendix C.
+Comparison with index with PQ. To further evaluate the compatibility of Harmony with
+compressed indexes, we test the integration of Product Quantization (PQ) into both Harmony and
+Harmony-Vector. The experimental results are consistent with the observations in Section 6.5: PQ
+provides notable speed advantages at lower recall targets, but it fails to achieve recall higher than
+97% on most datasets due to quantization loss. Additionally, we observe that when combined with
+PQ, the relative speedup of Harmony over Harmony-Vector under skewed workloads is reduced,
+averaging around 13%. This is because the time spent on distance computations—which is the
+main contributor to load imbalance—is significantly reduced after applying PQ. As a result, the
+performance impact of load skew becomes less pronounced in PQ-accelerated settings.
+Cost model evaluation. To evaluate the effectiveness of our cost model, we test how well
+Harmony and Harmony-vector perform relative to a perfect index under varying workload skew.
+Specifically, we first construct both indexes based on a historical query set with variance = 500,
+allowing them to organize their partitions accordingly. We then run evaluation queries with two
+levels of skew: variance = 500 and variance = 1000. The results show that under query variance =
+500, Harmony achieves performance within 3% of a perfectly balanced index, whereas Harmony-
+vector suffers a 21% degradation. When the query variance increases to 1000, Harmony remains
+robust, with only a 5% performance drop, while Harmony-vector’s performance drops by over
+40%. These results demonstrate that Harmony’s cost model effectively adapts to skewed workloads,
+significantly improving robustness compared to purely vector-based partitioning.
+Combination with PDX. PDX [41] eliminates the SIMD performance bottleneck in dimension-
+pruning workloads by enabling efficient vectorized processing across dimensions. This aligns
+naturally with Harmony’s block-based vector storage strategy, as both approaches benefit from
+reduced branch mispredictions and improved parallelism. We estimate that integrating PDX opti-
+mizations into Harmony and Harmony-vector would yield an average 1.4×speedup at 99% recall
+on our low-dimensional datasets. This observation aligns with the improvements reported in the
+original PDX paper [41]
+
+
+7  Conclusion
+This paper introduces Harmony, an efficient solution for scaling Approximate Nearest Neighbor
+Search (ANNS) in cluster-based distributed vector databases. By combining dimension-based and
+vector-based partition, Harmony ensures balanced load distribution and minimizes communication
+costs. Experimental results show that Harmony outperforms existing systems like Faiss, achieving
+4.93×throughput on average in 4 nodes and 58% performance improvement over traditional
+distribution for skewed loads.

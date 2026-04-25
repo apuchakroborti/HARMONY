@@ -1,0 +1,39 @@
+# IDE
+.idea/
+.vscode/
+
+# Python
+__pycache__/
+*.pyc
+*.pyo
+*.egg-info/
+build/
+dist/
+*.so
+
+# Data & artifacts
+*.bin
+*.pkl
+*.tar.gz
+*.vti
+*.log
+
+# Media
+*.mp4
+*.png
+*.pdf
+*.otf
+*.xlsx
+
+# Misc
+nohup_*
+.DS_Store
+
+.codex
+
+IRP_final_report_latex
+bin
+latex
+outputs
+scripts/__pycache__
+HARMONY.pdf

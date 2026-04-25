@@ -1,0 +1,38 @@
+Cost model:
+Let Q= {𝑞1, 𝑞2, ..., 𝑞|Q|} be the set of query vectors and N the number of nodes.
+
+𝜋 --> Partition plan
+Bdim (𝜋) --> Dimension-based partitions in 𝜋
+Bvec (𝜋) --> Vector-based partitions in 𝜋
+𝑑 --> Dimension
+𝑣 --> Vector, 
+𝑛(𝑑,𝑣) --> Node 𝑛 with dimension 𝑑 and vector 𝑣 in 𝜋
+Ccomp(𝑑,𝑣,𝑞), Ccomm(𝑑,𝑣,𝑞) Computation/communication costs forquery 𝑞 when processed in block (𝑑,𝑣)
+Load(𝑑, 𝑣, 𝜋) Total load on node (𝑑, 𝑣) under plan 𝜋
+I(𝜋) Imbalance factor (variance)
+𝛼 Weight for imbalance in overall cost
+
+Query cost. 
+For each query 𝑞 ∈Q, we consider the joint processing over all pairs of dimension
+and vector partitions defined by the plan 𝜋. 
+The per-query cost is:
+C𝑞(𝜋)= Computation cost (Load)--> ∑︁𝑑∈Bdim (𝜋) ∑︁𝑣∈Bvec (𝜋) Ccomp (𝑑,𝑣,𝑞) +  Communication cost --> ∑︁ 𝑑∈Bdim (𝜋) ∑︁ 𝑣∈Bvec (𝜋) Ccomm (𝑑, 𝑣, 𝑞)    
+
+
+Imbalance factor. 
+We define Load(𝑛, 𝜋) as the total computation cost assigned to 𝑛(𝑑, 𝑣). 
+For each node 𝑛, the load is computed by summing up 𝑐comp (𝑑, 𝑣, 𝑞) over all queries 𝑞 assigned to 𝑛.
+The imbalance factor I(𝜋), also called variance, is defined via the standard deviation:
+I(𝜋) = 1/𝑁 ∑︁𝑛=1 to 𝑁 [Load(𝑛,𝜋)− bar_𝐿]^2, where bar_𝐿 = 1/𝑁∑︁𝑛=1 to N Load(𝑛, 𝜋).
+
+A larger imbalance implies that certain nodes may overload.
+
+Overall cost function. 
+We combine the per-query costs and imbalance term into a single end-to-end objective:
+C(𝜋,Q) = ∑︁𝑞∈Q C𝑞(𝜋) + 𝛼 × I(𝜋)
+
+Here, 𝛼 is a learned weight that reflects how much system performance is affected by load imbalance,
+given the current hardware configuration. Unlike fixed penalties, Harmony adapts 𝛼 based on
+offline profiling across heterogeneous cluster setups. For example, if one of the nodes is significantly
+slower than others, 𝛼 will increase to penalize load skew more heavily, capturing its impact on
+overall query latency.

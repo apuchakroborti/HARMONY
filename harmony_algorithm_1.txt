@@ -1,0 +1,54 @@
+Algorithm 1: FlexiblePipelinedPruning
+1 Function PrewarmHeap(QuerySet Q, int K):
+    // Compute partial distances for a subset of queries to build an initial max-heap.
+2   foreach q in Q_subset do
+3       dist ←ComputeDistance(q, randomVectors)
+4       heap_insert(q, dist, K)
+5   return heap
+6 Function DimensionPipeline(q, DSet):
+    // Process each dimension block in DSet sequentially.
+7   foreach d in DSet do
+8       partialDist ←ComputeDistance(q, d)
+9       if partialDist > q.currentThreshold then
+10          prune(q)
+11          return
+12      UpdatePruning(q, partialDist)
+13 Function VectorPipeline(QueryBatch Qv, DSet):
+    // Process a batch of queries for a specific vector partition.
+14  foreach q in Qv do 
+15      DimensionPipeline(q, DSet) 
+16      if q.pruned == true then 
+17          continue
+18      UpdatePruning(q, finalDist)
+19 Function QueryPipeline(QuerySet Q, VSetList VList, DSetList DList, int K):
+        // Stage 0: Prewarming 
+20      heap ←PrewarmHeap(Q, K)
+        // Stage I: Vector-level pipeline 
+21      foreach vPart in VList do 
+22          Qv ←filterQueries(Q, vPart)
+23          VectorPipeline(Qv, DList)
+
+
+
+Solution. To resolve this, Harmony adopts a pipelined execution scheme, ensuring once a
+candidate vector or part of its dimension is deemed unpromising, no further machines need to
+process it.
+Algorithm 1 illustrates how Harmony orchestrates vector-level and dimension-level distance
+computations in a pipeline. We first describe the algorithmic structure, then highlight the key lines.
+(1) Prewarm stage (Lines 1-5). PrewarmHeap(𝑄,𝐾)calculates initial distances for a subset of
+queries stored in the client node, including the centroid and a few other vectors. This populates
+a max-heap of size 𝐾, providing an early pruning threshold.
+
+(2) Vector pipeline (Lines 13–18). VectorPipeline(𝑄𝑣,𝐷𝐿𝑖𝑠𝑡)iterates over each vector partition
+Vin VList. Within a single vector-based search, it invokes the dimension pipeline (Line 15)
+to handle partial distance computations. After processing each vector partition, the pipeline
+updates pruning thresholds and discards queries no longer qualifying for the top-𝐾 set. This
+ensures each machine specializes in searching a particular vector partition, ensuring parallelism
+while respecting the global pruning condition.
+(3) Dimension pipeline (Lines 6–12). DimensionPipeline(𝑞,𝐷𝑆𝑒𝑡)scans each dimension block
+in Bdim (𝜋)sequentially. For each block, the dimension pipeline computes a partial distance and
+compares it to the current pruning threshold. If the distance exceeds the threshold, the query is
+pruned immediately, skipping further dimensions. Otherwise, the pipeline updates the threshold
+to reflect the partial result, potentially lowering it for subsequent blocks. This fine-grained
+control allows unpromising queries to exit early, minimizing redundant computations across
+the cluster.
