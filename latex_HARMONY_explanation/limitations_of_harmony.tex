@@ -1,0 +1,104 @@
+\subsection{Limitations of the Proposed Solution}
+
+Although Harmony provides an effective framework for scalable distributed ANNS, the proposed solution still has several limitations due to the trade-offs introduced by hybrid partitioning, query routing, and distributed pruning. Below we discuss three important limitations of the proposed approach and explain why they arise.
+
+\subsubsection{Limitation 1: Increased Communication Overhead due to Dimension-Level Partitioning}
+
+Harmony improves workload balancing by splitting vectors across dimension partitions. However, this design increases communication overhead because each query must interact with multiple machines to compute the full distance.
+
+The distance between a query vector $q$ and a base vector $x$ is computed as:
+
+\begin{equation}
+d(q,x) = \sum_{i=1}^{D} (q_i - x_i)^2
+\end{equation}
+
+Under dimension partitioning, the distance is computed in parts:
+
+\begin{equation}
+d(q,x) =
+\sum_{i \in D_1}(q_i-x_i)^2 +
+\sum_{i \in D_2}(q_i-x_i)^2 +
+\sum_{i \in D_3}(q_i-x_i)^2
+\end{equation}
+
+Each partial distance is calculated on a different node, and the results must be communicated and aggregated to obtain the final distance. If the number of dimension partitions $|\mathcal{B}_{dim}(\pi)|$ increases, the number of inter-node communications increases proportionally:
+
+\begin{equation}
+\text{Communication cost} \propto V \times |\mathcal{B}_{dim}(\pi)|
+\end{equation}
+
+where $V$ is the number of vector partitions accessed by a query. Therefore, although dimension-level partitioning improves computational parallelism, it introduces higher communication latency, especially in large clusters.
+
+\subsubsection{Limitation 2: Dependence on Accurate Cost Model Estimation}
+
+Harmony relies heavily on a cost model to determine the optimal partition strategy. The system selects the partition plan $\pi$ that minimizes the overall cost function:
+
+\begin{equation}
+C(\pi,Q) = \sum_{q \in Q} C_q(\pi) + \alpha \times \mathcal{I}(\pi)
+\end{equation}
+
+where $\mathcal{I}(\pi)$ represents the imbalance factor and $\alpha$ is a learned weight obtained from offline hardware profiling.
+
+However, the effectiveness of this approach depends on how accurately the model predicts future workloads. If the query distribution changes significantly over time, the estimated imbalance factor
+
+\begin{equation}
+\mathcal{I}(\pi) =
+\sqrt{
+\frac{1}{N}
+\sum_{n=1}^{N}
+\left(
+Load(n,\pi) - \bar{L}
+\right)^2
+}
+\end{equation}
+
+may no longer represent the true workload distribution. In such cases, the selected partition strategy may become suboptimal, leading to performance degradation. This limitation arises because the cost model is based on historical query patterns rather than real-time workload adaptation.
+
+\subsubsection{Limitation 3: Limited Effectiveness of Distributed Pruning}
+
+Harmony introduces dimension-level pruning to reduce unnecessary computations. The idea is that partial distances can be used to prune candidates early. If the partial distance already exceeds the current best threshold $T$, the candidate vector can be discarded:
+
+\begin{equation}
+d_{partial}(q,x) > T \Rightarrow \text{prune candidate}
+\end{equation}
+
+However, in distributed environments, pruning decisions require partial results from multiple machines. Because each node only computes a subset of the dimensions, a pruning decision cannot be made until partial distances are collected.
+
+For example, suppose four nodes compute partial distances:
+
+\begin{center}
+\begin{tabular}{c|c}
+Node & Partial Distance \\
+\hline
+Node 1 & 10 \\
+Node 2 & 5 \\
+Node 3 & 7 \\
+Node 4 & 8
+\end{tabular}
+\end{center}
+
+Even if some nodes detect that a candidate is unlikely to be a nearest neighbor, the system must wait for results from all nodes before pruning. As a result, the effective pruning rate is limited by the slowest node. If individual pruning efficiencies are
+
+\begin{equation}
+10\%,\;20\%,\;30\%,\;40\%
+\end{equation}
+
+the effective pruning rate becomes
+
+\begin{equation}
+\min(10,20,30,40) = 10\%
+\end{equation}
+
+Therefore, pruning efficiency decreases in distributed settings due to synchronization requirements.
+
+\subsubsection{Summary}
+
+The three major limitations of Harmony's solution approach are summarized as follows:
+
+\begin{itemize}
+\item \textbf{Higher communication overhead} caused by dimension-level partitioning and cross-node query processing.
+\item \textbf{Dependence on an accurate cost model}, which may become ineffective under dynamically changing workloads.
+\item \textbf{Reduced pruning efficiency in distributed environments} due to synchronization constraints among nodes.
+\end{itemize}
+
+These limitations highlight the inherent trade-offs between scalability, communication overhead, and computational efficiency in distributed ANNS systems.

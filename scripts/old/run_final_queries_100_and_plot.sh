@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-DATASET_DIR="${DATASET_DIR:-/home/achakroborti1/ann-benchmark/forked_RaBitQ/RaBitQ/data/cifar60k}"
+DATASET_DIR="${DATASET_DIR:-/home/achakroborti1/ann-benchmark/harmony/data/cifar60k}"
 NQ_INITIAL="${NQ_INITIAL:-100}"
 NQ_SKEW="${NQ_SKEW:-100}"
 TOPK="${TOPK:-10}"

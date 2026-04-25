@@ -1,0 +1,878 @@
+\section{Types of Quantization for Vector Compression and ANN}
+
+Quantization techniques are widely used for compressing high-dimensional vectors and enabling efficient approximate nearest neighbor (ANN) search. Below is a comprehensive list of commonly used quantization methods:
+
+\begin{itemize}
+    \item Product Quantization (PQ)
+    \item Optimized Product Quantization (OPQ)
+    \item Scalar Quantization (SQ)
+    \item Uniform Scalar Quantization
+    \item Error-Bounded Quantization
+    \item Residual Quantization (RQ)
+    \item Additive Quantization (AQ)
+    \item Vector Quantization (VQ)
+    \item Binary Quantization (Sign-based Quantization)
+    \item Quantized Johnson--Lindenstrauss (QJL)
+    \item PCA-based Quantization
+    \item Non-Uniform Quantization (Lloyd--Max Quantization)
+    \item K-Means Scalar Quantization
+
+    \item Lattice Quantization
+    \item Deep / Learned Quantization
+    \item Hybrid Quantization (e.g., IVF + PQ, OPQ + PQ)
+\end{itemize}
+
+% \subsection{Indexing and Querying in Selected Quantization Methods}
+
+% This section describes the indexing and querying procedures for several important quantization techniques used in approximate nearest neighbor (ANN) search.
+
+% \section{Indexing and Querying in Product and Scalar Quantization}
+
+This section describes indexing and querying procedures for widely used product and scalar quantization techniques.
+
+\subsection{Product Quantization (PQ)}
+
+\textbf{Indexing:}  
+A vector $x \in \mathbb{R}^d$ is divided into $M$ disjoint sub-vectors:
+\[
+x = [x^{(1)}, x^{(2)}, \dots, x^{(M)}]
+\]
+Each subspace is quantized independently using K-Means with codebooks $\{C^{(1)}, \dots, C^{(M)}\}$.  
+Each sub-vector is mapped to its nearest centroid:
+\[
+q^{(m)} = \arg\min_{c \in C^{(m)}} \|x^{(m)} - c\|
+\]
+The index stores the centroid IDs for all subspaces.
+
+\textbf{Example:}  
+Let $x \in \mathbb{R}^4$ and $M=2$:
+\[
+x = [x^{(1)}=[1.2, 0.5], \; x^{(2)}=[-0.3, 2.1]]
+\]
+Each sub-vector is mapped to a centroid index (e.g., $[3, 7]$).
+
+\textbf{Querying:}  
+For query $q$, distances are computed using Asymmetric Distance Computation (ADC):
+\[
+d(x,q) \approx \sum_{m=1}^{M} \|q^{(m)} - c_{q^{(m)}}\|^2
+\]
+Lookup tables are precomputed for fast evaluation.
+
+\textbf{Key Insight:}  
+\begin{itemize}
+    \item Strong compression via subspace decomposition
+    \item Efficient distance computation using lookup tables
+\end{itemize}
+
+\subsection{Optimized Product Quantization (OPQ)}
+
+\textbf{Indexing:}  
+OPQ first applies a learned rotation matrix $R$ to decorrelate dimensions:
+\[
+x' = R x
+\]
+Then standard PQ is applied to $x'$.
+
+\textbf{Example:}  
+Let:
+\[
+x = [1.0, 2.0] \quad \Rightarrow \quad x' = R x = [2.1, 0.3]
+\]
+Then PQ assigns centroid indices based on $x'$.
+
+\textbf{Querying:}  
+Query vector is transformed similarly:
+\[
+q' = R q
+\]
+Distance is computed using PQ in the rotated space:
+\[
+d(x,q) \approx \sum_{m=1}^{M} \|q'^{(m)} - c_{q^{(m)}}\|^2
+\]
+
+\textbf{Key Insight:}  
+\begin{itemize}
+    \item Reduces correlation across dimensions
+    \item Improves PQ accuracy without increasing storage
+\end{itemize}
+
+\subsection{Scalar Quantization (SQ)}
+
+\textbf{Indexing:}  
+Each dimension is quantized independently into discrete levels:
+\[
+q_i = \arg\min_{c_j} |x_i - c_j|
+\]
+where $\{c_j\}$ are scalar quantization levels.
+
+\textbf{Example:}  
+Let levels:
+\[
+\{-1.0, 0.0, 1.0\}
+\]
+For $x = [0.2, -0.8]$:
+\[
+q = [0.0, -1.0]
+\]
+
+\textbf{Querying:}  
+Query values are quantized similarly. Distance is computed using reconstructed values:
+\[
+d(x, y) \approx \sum_i (c_{q_i} - c_{p_i})^2
+\]
+
+\textbf{Key Insight:}  
+\begin{itemize}
+    \item Simple and fast
+    \item Moderate compression and accuracy
+\end{itemize}
+
+\subsection{Uniform Scalar Quantization}
+
+\textbf{Indexing:}  
+Values are uniformly divided into bins with fixed width $\Delta$:
+\[
+q_i = \left\lfloor \frac{x_i - x_{\min}}{\Delta} \right\rfloor
+\]
+Each bin corresponds to a fixed interval.
+
+\textbf{Example:}  
+Range $[0,1]$, $\Delta = 0.25$:
+\[
+\text{Bins: } [0,0.25), [0.25,0.5), [0.5,0.75), [0.75,1]
+\]
+For $x = 0.6$:
+\[
+q = 2
+\]
+
+\textbf{Querying:}  
+Query values are quantized using the same bins. Distance is computed via bin centers:
+\[
+d(x,y) \approx \sum_i (\hat{x}_i - \hat{y}_i)^2
+\]
+
+\textbf{Key Insight:}  
+\begin{itemize}
+    \item Extremely efficient and hardware-friendly
+    \item May incur higher error for non-uniform data distributions
+\end{itemize}
+
+
+\subsection{Error-Bounded Quantization}
+
+\textbf{Indexing:}  
+Given a vector $x \in \mathbb{R}^d$, each dimension is quantized using a fixed error bound $eb$:
+\[
+q_i = \left\lfloor \frac{(x_i - \mu_i) + eb}{2 \cdot eb} \right\rfloor
+\]
+where $\mu_i$ is a reference value (e.g., mean or centroid). The quantized vector is stored as integer bins.
+
+\textbf{Example:}  
+Let $x = [0.21, -0.35]$, $\mu = [0,0]$, and $eb = 0.1$.  
+Then:
+\[
+q = [\lfloor (0.21+0.1)/0.2 \rfloor, \lfloor (-0.35+0.1)/0.2 \rfloor] = [1, -2]
+\]
+
+\textbf{Querying:}  
+The query vector $q'$ is quantized using the same rule. Distance is computed in bin space:
+\[
+d(x, y) \approx 4 \cdot eb^2 \sum_i (q_i - p_i)^2
+\]
+This avoids full reconstruction and enables fast SIMD-friendly computation.
+
+\textbf{Key Insight:}  
+Provides explicit error guarantees:
+\[
+|x_i - \hat{x}_i| \le eb
+\]
+
+\subsection{Residual Quantization (RQ)}
+
+\textbf{Indexing:}  
+RQ encodes a vector in multiple stages:
+\begin{align*}
+c_1 &= \text{nearest centroid from codebook } C_1 \\
+r_1 &= x - c_1 \\
+c_2 &= \text{nearest centroid from } C_2 \text{ using } r_1 \\
+\end{align*}
+The process continues for $K$ stages, storing $(c_1, c_2, \dots, c_K)$.
+
+\textbf{Example:}  
+Let $x = [5.2, 3.1]$:
+\begin{itemize}
+    \item Stage 1: $c_1 = [5,3]$, residual $r_1 = [0.2, 0.1]$
+    \item Stage 2: $c_2 = [0.1,0.1]$
+\end{itemize}
+
+\textbf{Querying:}  
+Distance is approximated as:
+\[
+x \approx \sum_{k=1}^{K} c_k
+\]
+Distance between query $q$ and $x$:
+\[
+d(q,x) \approx \left\| q - \sum_{k} c_k \right\|^2
+\]
+
+\textbf{Key Insight:}  
+Progressively refines approximation → higher accuracy than single-stage quantization.
+
+\subsection{Additive Quantization (AQ)}
+
+\textbf{Indexing:}  
+AQ represents a vector as a sum of codewords from multiple codebooks:
+\[
+x \approx c_1 + c_2 + \cdots + c_M
+\]
+Unlike RQ, all codebooks are used jointly (not sequential residuals). Encoding requires solving an optimization problem.
+
+\textbf{Example:}  
+Let:
+\[
+c_1 = [3,1], \quad c_2 = [2,2]
+\]
+Then:
+\[
+x \approx [5,3]
+\]
+
+\textbf{Querying:}  
+Distance is computed as:
+\[
+d(q,x) \approx \| q - (c_1 + c_2 + \cdots + c_M) \|^2
+\]
+Often optimized using lookup tables.
+
+\textbf{Key Insight:}  
+Higher approximation accuracy than PQ/RQ but computationally expensive encoding.
+
+\subsection{Vector Quantization (VQ)}
+
+\textbf{Indexing:}  
+Each vector is assigned to the nearest centroid:
+\[
+c = \arg\min_{c_j \in C} \|x - c_j\|
+\]
+Only the centroid ID is stored.
+
+\textbf{Example:}  
+Let centroids:
+\[
+C = \{[1,1], [5,3], [9,8]\}
+\]
+Vector $x = [5.2, 3.1]$ → assigned to $[5,3]$
+
+\textbf{Querying:}  
+Query vector $q$ is compared against centroids:
+\[
+d(q,x) \approx \|q - c\|
+\]
+
+\textbf{Key Insight:}  
+\begin{itemize}
+    \item Very compact representation
+    \item Low accuracy due to coarse approximation
+\end{itemize}
+
+% \section{Indexing and Querying in Binary and Projection-Based Quantization}
+
+% This section describes indexing and querying procedures for binary and projection-based quantization techniques.
+
+\subsection{Binary Quantization (Sign-based Quantization)}
+
+\textbf{Indexing:}  
+Each dimension of the vector is converted into a 1-bit representation using the sign function:
+\[
+b_i = \text{sign}(x_i) =
+\begin{cases}
++1, & x_i \ge 0 \\
+-1, & x_i < 0
+\end{cases}
+\]
+The vector is stored as a binary code.
+
+\textbf{Example:}  
+Let $x = [0.5, -1.2, 3.1, -0.7]$  
+Then:
+\[
+b = [+1, -1, +1, -1]
+\]
+
+\textbf{Querying:}  
+The query vector $q$ is also converted into binary form. Distance is computed using Hamming distance or inner product:
+\[
+d(x, q) \approx \text{Hamming}(b_x, b_q)
+\quad \text{or} \quad
+\langle b_x, b_q \rangle
+\]
+
+\textbf{Key Insight:}  
+\begin{itemize}
+    \item Extremely compact (1 bit per dimension)
+    \item Very fast using bitwise operations
+    \item Lower accuracy due to magnitude loss
+\end{itemize}
+
+\subsection{Quantized Johnson--Lindenstrauss (QJL)}
+
+\textbf{Indexing:}  
+A random projection matrix $R \in \mathbb{R}^{k \times d}$ is used to reduce dimensionality:
+\[
+y = R x
+\]
+Then apply sign-based quantization:
+\[
+b = \text{sign}(y)
+\]
+
+\textbf{Example:}  
+Let $x \in \mathbb{R}^4$, projected to $k=2$:
+\[
+y = R x = [1.2, -0.8] \Rightarrow b = [+1, -1]
+\]
+
+\textbf{Querying:}  
+For query $q$:
+\[
+b_q = \text{sign}(R q)
+\]
+Distance or similarity is approximated via:
+\[
+\langle x, q \rangle \approx \langle b_x, b_q \rangle
+\]
+
+\textbf{Key Insight:}  
+\begin{itemize}
+    \item Preserves similarity via random projections
+    \item Reduces dimensionality + compresses to binary
+    \item Provides theoretical guarantees from JL lemma
+\end{itemize}
+
+\subsection{PCA-based Quantization}
+
+\textbf{Indexing:}  
+Principal Component Analysis (PCA) is applied to decorrelate and reduce dimensionality:
+\[
+x' = U^T (x - \mu)
+\]
+where $U$ contains top-$r$ eigenvectors. The transformed vector is then quantized (e.g., scalar or uniform quantization).
+
+\textbf{Example:}  
+Let $x \in \mathbb{R}^4$, reduced to $r=2$:
+\[
+x' = [2.1, -0.5]
+\]
+Then apply scalar quantization:
+\[
+q = [2, -1]
+\]
+
+\textbf{Querying:}  
+Query vector $q$ is transformed similarly:
+\[
+q' = U^T (q - \mu)
+\]
+Distance is computed in reduced space:
+\[
+d(x, y) \approx \|x' - y'\|^2
+\]
+
+\textbf{Key Insight:}  
+\begin{itemize}
+    \item Captures maximum variance directions
+    \item Reduces dimensionality before quantization
+    \item Improves compression efficiency and accuracy
+\end{itemize}
+% 
+
+% \section{Indexing and Querying in Data-Driven Scalar Quantization}
+
+% This section describes indexing and querying procedures for non-uniform and data-driven scalar quantization techniques.
+
+\subsection{Non-Uniform Quantization (Lloyd--Max Quantization)}
+
+\textbf{Indexing:}  
+Unlike uniform quantization, bin boundaries and representative values are learned from data by minimizing quantization error. The Lloyd--Max algorithm iteratively updates decision boundaries and reconstruction levels.
+
+Given a set of levels $\{c_1, c_2, \dots, c_K\}$, each value $x_i$ is assigned to the nearest level:
+\[
+q_i = \arg\min_{c_j} |x_i - c_j|
+\]
+
+\textbf{Example:}  
+Assume learned levels:
+\[
+\{-2.0, -0.5, 0.3, 1.5\}
+\]
+For $x = 0.4$, the nearest level is $0.3$, so:
+\[
+q = 0.3
+\]
+
+\textbf{Querying:}  
+The query vector is quantized using the same learned levels. Distance is computed using reconstructed values:
+\[
+d(x, y) \approx \sum_i (c_{q_i} - c_{p_i})^2
+\]
+
+\textbf{Key Insight:}  
+\begin{itemize}
+    \item Adapts to data distribution (better than uniform bins)
+    \item Reduces quantization error for skewed data
+    \item Requires storing codebook of levels
+\end{itemize}
+
+\subsection{K-Means Scalar Quantization}
+
+\textbf{Indexing:}  
+Each dimension is quantized independently using K-Means clustering. For each dimension $i$, a codebook $\{c_1^{(i)}, \dots, c_K^{(i)}\}$ is learned.
+
+Each value is mapped to its nearest centroid:
+\[
+q_i = \arg\min_{c_j^{(i)}} |x_i - c_j^{(i)}|
+\]
+
+\textbf{Example:}  
+For a single dimension, assume centroids:
+\[
+\{-1.0, 0.0, 1.0\}
+\]
+If $x_i = 0.2$, then:
+\[
+q_i = 0.0
+\]
+
+\textbf{Querying:}  
+Query values are quantized using the same per-dimension centroids. Distance is approximated as:
+\[
+d(x, y) \approx \sum_i \left(c_{q_i}^{(i)} - c_{p_i}^{(i)}\right)^2
+\]
+
+\textbf{Key Insight:}  
+\begin{itemize}
+    \item Learns optimal scalar representatives per dimension
+    \item More flexible than uniform quantization
+    \item Slightly higher storage due to per-dimension codebooks
+\end{itemize}
+
+% 
+% 
+
+% \section{Indexing and Querying in Structured and Learned Quantization}
+
+% This section describes indexing and querying procedures for lattice-based and learned quantization techniques.
+
+\subsection{Lattice Quantization}
+
+\textbf{Indexing:}  
+Lattice quantization maps vectors onto a structured grid (lattice) in $\mathbb{R}^d$. A lattice $\Lambda$ is defined as:
+\[
+\Lambda = \{ G z \mid z \in \mathbb{Z}^k \}
+\]
+where $G$ is a generator matrix. Each vector $x$ is quantized to the nearest lattice point:
+\[
+q = \arg\min_{y \in \Lambda} \|x - y\|
+\]
+
+\textbf{Example:}  
+Consider a 2D square lattice with spacing $1$.  
+For $x = [2.3, 3.7]$, the nearest lattice point is:
+\[
+q = [2, 4]
+\]
+
+\textbf{Querying:}  
+Query vectors are also mapped to lattice points. Distance is computed using lattice approximations:
+\[
+d(x, y) \approx \|q_x - q_y\|^2
+\]
+
+\textbf{Key Insight:}  
+\begin{itemize}
+    \item Uses highly structured quantization regions
+    \item Efficient encoding and decoding
+    \item Less adaptive to complex data distributions
+\end{itemize}
+
+\subsection{Deep / Learned Quantization}
+
+\textbf{Indexing:}  
+Deep quantization methods use neural networks to learn compact representations. A common approach is Vector Quantized Variational Autoencoder (VQ-VAE), where:
+\[
+z = \text{Encoder}(x), \quad q = \arg\min_{c_j \in C} \|z - c_j\|
+\]
+where $C$ is a learned codebook. The index stores the codebook indices.
+
+\textbf{Example:}  
+Let encoded vector:
+\[
+z = [1.8, -0.4]
+\]
+Codebook:
+\[
+C = \{[2,0], [1,-1], [0,0]\}
+\]
+Then:
+\[
+q = [2,0]
+\]
+
+\textbf{Querying:}  
+For a query $q$:
+\begin{itemize}
+    \item Encode: $z_q = \text{Encoder}(q)$
+    \item Quantize using same codebook
+    \item Compare in latent or reconstructed space:
+\end{itemize}
+\[
+d(x, y) \approx \|z_x - z_y\|^2 \quad \text{or} \quad \|\hat{x} - \hat{y}\|^2
+\]
+
+\textbf{Key Insight:}  
+\begin{itemize}
+    \item Learns data-dependent quantization
+    \item Captures complex structures in high-dimensional data
+    \item Requires training and additional model storage
+\end{itemize}
+
+
+\subsection{Summary}
+
+\begin{itemize}
+    \item PQ: subspace-based vector quantization with lookup tables
+    \item OPQ: rotated PQ for improved accuracy
+    \item SQ: independent scalar quantization per dimension
+    \item Uniform SQ: fixed-width binning for simplicity and speed
+    \item Error-Bounded Quantization: Fast, bounded-error, bin-based distance
+    \item RQ: Multi-stage residual refinement
+    \item AQ: Joint multi-codebook representation (high accuracy)
+    \item VQ: Single centroid assignment (coarse but efficient)
+    \item Binary Quantization: ultra-fast, bitwise similarity computation
+    \item QJL: random projection + binary encoding with theoretical guarantees
+    \item PCA-based Quantization: variance-preserving dimensionality reduction followed by quantization
+    \item Lloyd--Max Quantization: globally optimized non-uniform bins
+    \item K-Means Scalar Quantization: per-dimension learned centroids
+    \item Lattice Quantization: structured grid-based approximation
+    \item Deep / Learned Quantization: neural network-based adaptive encoding
+\end{itemize}
+
+\section{Distributed Approximate Nearest Neighbor (ANN) Search Methods}
+
+Distributed ANN systems enable scalable similarity search over large-scale vector datasets by partitioning data and computation across multiple nodes. Below are the major categories of distributed ANN search methods.
+
+\subsection{Partition-Based Methods}
+
+\textbf{Inverted File Index (IVF):}  
+The dataset is partitioned into clusters using K-Means. Each node stores one or more clusters. During querying, the closest clusters (via $nprobe$) are selected, and only the corresponding nodes are searched.
+
+\textbf{Hierarchical Clustering:}  
+A multi-level clustering structure (tree-based) is used to route queries efficiently to relevant nodes, reducing the search space and communication overhead.
+
+\subsection{Graph-Based Methods}
+
+Graph-based ANN methods organize data points as nodes in a graph, where edges connect nearby vectors. Search is performed by traversing the graph rather than scanning all data points.
+
+\textbf{Hierarchical Navigable Small World (HNSW):}
+
+HNSW constructs a multi-layer graph structure where:
+\begin{itemize}
+    \item Upper layers contain fewer nodes and provide long-range connections
+    \item Lower layers contain more nodes and provide fine-grained local connectivity
+\end{itemize}
+
+\textbf{Indexing:}  
+Each vector is inserted into the graph by:
+\begin{enumerate}
+    \item Assigning a random maximum level (higher levels are sparser)
+    \item Starting from the top layer, traversing the graph to find approximate nearest neighbors
+    \item Connecting the new node to its closest neighbors at each layer
+\end{enumerate}
+
+\textbf{Example:}  
+Consider vectors in 2D:
+\[
+A(1,1), \; B(2,2), \; C(8,8), \; D(9,9)
+\]
+HNSW forms two clusters:
+\begin{itemize}
+    \item Cluster 1: $A \leftrightarrow B$
+    \item Cluster 2: $C \leftrightarrow D$
+\end{itemize}
+Higher layers contain long-range edges such as $B \leftrightarrow C$.
+
+\textbf{Querying:}  
+Given a query $q = (2.5, 2.5)$:
+\begin{enumerate}
+    \item Start from an entry point at the top layer
+    \item Greedily move to the closest neighbor
+    \item Descend layers while refining search
+    \item Return top-$k$ nearest nodes
+\end{enumerate}
+
+\textbf{Distributed Setting:}  
+The graph is partitioned across nodes:
+\begin{itemize}
+    \item Each node stores a subgraph
+    \item Query is routed to an entry node
+    \item Local traversal is performed
+    \item Cross-node edges trigger communication to other nodes
+    \item Partial results are merged globally
+\end{itemize}
+
+\textbf{Key Challenge:}  
+Graph edges may span multiple machines, increasing communication cost.
+
+\vspace{0.5em}
+
+\textbf{Distributed Graph ANN (Hybrid Graph Partitioning):}
+
+To improve scalability, the graph is partitioned into subgraphs while maintaining routing information.
+
+\textbf{Indexing:}
+\begin{itemize}
+    \item Partition dataset into clusters (e.g., via KMeans)
+    \item Build a local graph (e.g., HNSW) within each partition
+    \item Maintain a routing layer that connects partitions
+\end{itemize}
+
+\textbf{Example:}
+\begin{itemize}
+    \item Node 1: vectors near $(1,1)$
+    \item Node 2: vectors near $(9,9)$
+    \item A routing edge connects representative nodes from both partitions
+\end{itemize}
+
+\textbf{Querying:}
+\begin{enumerate}
+    \item Identify relevant partitions using routing index
+    \item Perform local graph search within selected nodes
+    \item Merge top-$k$ candidates
+\end{enumerate}
+
+\textbf{Key Insight:}  
+Combines graph traversal efficiency with partition-based scalability.
+
+\subsection{Hash-Based Methods}
+
+Hash-based ANN methods use hash functions to map similar vectors into the same bucket, enabling fast lookup.
+
+\textbf{Locality Sensitive Hashing (LSH):}
+
+LSH uses hash functions that preserve similarity:
+\[
+h(x) = \text{sign}(w^T x + b)
+\]
+where $w$ is a random projection vector.
+
+\textbf{Indexing:}
+\begin{enumerate}
+    \item Generate multiple hash functions
+    \item Compute hash codes for each vector
+    \item Assign vectors to buckets based on hash values
+\end{enumerate}
+
+\textbf{Example:}  
+Let:
+\[
+x_1 = [1,1], \quad x_2 = [1.2,1.1], \quad x_3 = [8,8]
+\]
+After hashing:
+\begin{itemize}
+    \item $x_1, x_2 \rightarrow$ bucket 101
+    \item $x_3 \rightarrow$ bucket 011
+\end{itemize}
+
+\textbf{Querying:}  
+Given query $q = [1.1,1.0]$:
+\begin{enumerate}
+    \item Compute hash $h(q) = 101$
+    \item Retrieve vectors in bucket 101
+    \item Compute exact or approximate distances within bucket
+\end{enumerate}
+
+\textbf{Distributed Setting:}
+\begin{itemize}
+    \item Each node stores a subset of hash buckets
+    \item Query is routed to nodes containing matching buckets
+    \item Optional: probe nearby buckets for higher recall
+\end{itemize}
+
+\textbf{Example (Distributed):}
+\begin{itemize}
+    \item Node 1: buckets 000–111
+    \item Node 2: buckets 100–199
+    \item Query hash determines which node to contact
+\end{itemize}
+
+\textbf{Key Insight:}
+\begin{itemize}
+    \item Very fast lookup via hashing
+    \item Trade-off between recall and number of hash tables
+    \item Easily scalable in distributed environments
+\end{itemize}
+
+\subsection{Quantization-Based Methods}
+
+\textbf{Product Quantization (PQ) and Variants:}  
+Vectors are compressed into compact codes. Each node stores quantized vectors, and distance is computed using lookup tables during querying.
+
+\textbf{Residual Quantization:}  
+Multi-stage quantization refines vector approximation. Distributed systems combine clustering with residual encoding for efficient search.
+
+\subsection{Brute-Force Distributed Search}
+
+\textbf{Sharded Linear Scan:}  
+The dataset is evenly divided across nodes. Queries are broadcast to all nodes, each computes local top-$k$, and results are merged globally.
+
+\subsection{Hybrid Methods}
+
+\textbf{Combination Approaches:}  
+Real-world systems combine multiple strategies such as IVF + PQ, graph-based routing + quantization, or tree-based routing + compressed search to balance accuracy and efficiency.
+
+\subsection{Dimension-Partitioned Methods}
+
+\textbf{Dimension-wise Partitioning:}  
+Vectors are split across dimensions, and each node processes a subset of dimensions. Partial distances are computed locally and aggregated centrally.
+
+\subsection{Disk-Based Distributed ANN}
+
+\textbf{Storage-Aware Methods:}  
+Disk-based distributed ANN systems are designed to handle datasets that exceed main memory capacity by leveraging SSDs or hierarchical storage (RAM + SSD). The goal is to minimize I/O overhead while maintaining high search accuracy.
+
+\textbf{Motivation:}  
+Modern vector datasets (e.g., billions of embeddings) require terabytes of storage, which cannot fit entirely in RAM. Disk-based methods store most data on SSDs while keeping a small working set or index structure in memory.
+
+\subsubsection{Indexing}
+
+The indexing process typically involves:
+\begin{enumerate}
+    \item \textbf{Partitioning:} The dataset is divided into clusters (e.g., via KMeans or IVF).
+    \item \textbf{In-Memory Index:} Cluster centroids or routing structures are stored in RAM.
+    \item \textbf{Disk Storage:} Full vectors or compressed representations are stored on SSDs.
+    \item \textbf{Graph or Tree Structure:} A navigable structure (e.g., graph or tree) is built to guide disk access.
+\end{enumerate}
+
+\textbf{Example:}  
+Consider a dataset of 1 billion vectors (128 dimensions):
+\begin{itemize}
+    \item Total size $\approx$ 512 GB (float32)
+    \item RAM stores:
+    \begin{itemize}
+        \item 10,000 centroids
+        \item routing graph
+    \end{itemize}
+    \item SSD stores:
+    \begin{itemize}
+        \item full vectors or compressed vectors
+    \end{itemize}
+\end{itemize}
+
+Each cluster is assigned to a node, and each node stores its assigned vectors on local SSD.
+
+\subsubsection{Querying}
+
+Query processing follows a multi-stage pipeline:
+\begin{enumerate}
+    \item \textbf{Routing (In-Memory):}  
+    Given query $q$, compute nearest centroids:
+    \[
+    c^* = \arg\min_{c_i} \|q - c_i\|
+    \]
+    Select top-$nprobe$ clusters.
+
+    \item \textbf{Node Selection:}  
+    Identify nodes responsible for selected clusters.
+
+    \item \textbf{Disk Access:}  
+    Fetch candidate vectors from SSD:
+    \begin{itemize}
+        \item Sequential reads preferred over random reads
+        \item Pre-fetching and caching may be used
+    \end{itemize}
+
+    \item \textbf{Distance Computation:}  
+    Compute distances using either:
+    \begin{itemize}
+        \item full vectors
+        \item compressed representations (e.g., PQ codes)
+    \end{itemize}
+
+    \item \textbf{Aggregation:}  
+    Merge top-$k$ results across nodes.
+\end{enumerate}
+
+\textbf{Example Query:}  
+Let:
+\[
+q = [1.5, 2.0, \dots]
+\]
+\begin{itemize}
+    \item Step 1: nearest clusters $\{C_3, C_7\}$
+    \item Step 2: route to Node 2 and Node 4
+    \item Step 3: load candidate vectors from SSD (e.g., 10,000 vectors)
+    \item Step 4: compute distances and return top-$k$
+\end{itemize}
+
+\subsubsection{Distributed Setting}
+
+In a distributed system:
+\begin{itemize}
+    \item Each node manages:
+    \begin{itemize}
+        \item local SSD storage
+        \item local ANN index
+    \end{itemize}
+    \item Queries are routed to a subset of nodes
+    \item Nodes process queries independently and return partial results
+    \item A coordinator merges results
+\end{itemize}
+
+\subsubsection{I/O Optimization Strategies}
+
+\begin{itemize}
+    \item \textbf{Sequential Access:} Organize data to minimize random reads
+    \item \textbf{Caching:} Frequently accessed vectors stored in RAM
+    \item \textbf{Compression:} Use PQ or scalar quantization to reduce disk footprint
+    \item \textbf{Pre-fetching:} Load nearby data blocks in advance
+\end{itemize}
+
+\subsubsection{Key Challenges}
+
+\begin{itemize}
+    \item High latency due to disk I/O
+    \item Trade-off between recall and number of disk accesses
+    \item Efficient partitioning to minimize cross-node communication
+\end{itemize}
+
+\subsubsection{Key Insight}
+
+Disk-based distributed ANN systems shift the bottleneck from computation to I/O. Efficient design focuses on:
+\begin{itemize}
+    \item minimizing disk reads
+    \item maximizing sequential access
+    \item combining in-memory routing with disk-based candidate retrieval
+\end{itemize}
+
+
+\subsection{Learned Routing Methods}
+
+\textbf{Model-Based Routing:}  
+Machine learning models predict the most relevant nodes or partitions for a given query, reducing unnecessary computation.
+
+\subsection{Streaming and Dynamic ANN}
+
+\textbf{Incremental Indexing:}  
+Supports real-time updates by dynamically inserting or modifying vectors while maintaining distributed index consistency.
+
+\subsection{Summary}
+
+\begin{itemize}
+    \item Partition-based methods reduce search space via clustering
+    \item Graph-based methods enable efficient traversal-based search
+    \item Hash-based methods provide fast routing with lower accuracy
+    \item Quantization-based methods improve memory and computation efficiency
+    \item Hybrid methods combine multiple strategies for optimal performance
+    \item Dimension-partitioned and learned methods offer advanced scalability
+\end{itemize}

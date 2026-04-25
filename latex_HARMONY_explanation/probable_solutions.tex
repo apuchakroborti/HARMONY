@@ -1,0 +1,265 @@
+\subsection{Possible Solutions to the Main Limitations}
+
+The three major limitations of Harmony arise from the trade-offs among communication, adaptability, and pruning efficiency. These limitations can be mitigated by extending the current design with more communication-aware, workload-adaptive, and coordination-efficient mechanisms. Below we discuss possible solutions for each limitation.
+
+\subsubsection{Solution 1: Reducing Communication Overhead of Dimension-Level Partitioning}
+
+The first limitation comes from the fact that each query is split across multiple dimension partitions, which increases the number of inter-node messages. A practical way to reduce this overhead is to decrease the amount of data exchanged during partial distance computation.
+
+\paragraph{(a) Compress partial results}
+
+Instead of sending full-precision partial distances, each node can send quantized or lower-precision values. For example, if node $k$ computes
+
+\begin{equation}
+d_k(q,x) = \sum_{i \in D_k}(q_i-x_i)^2
+\end{equation}
+
+then instead of transmitting $d_k(q,x)$ in full precision, it can send a compressed approximation
+
+\begin{equation}
+\hat{d}_k(q,x) = d_k(q,x) + \epsilon_k
+\end{equation}
+
+where $\epsilon_k$ is a bounded approximation error. This reduces network bandwidth while keeping pruning and ranking sufficiently accurate.
+
+\paragraph{(b) Use hierarchical aggregation}
+
+Rather than sending all partial results to a single coordinator, nodes can be organized into a tree or hierarchy. Partial distances are first merged locally, and then only aggregated values are forwarded upward.
+
+If there are $B$ dimension partitions, direct aggregation requires approximately
+
+\begin{equation}
+O(B)
+\end{equation}
+
+messages per query, while hierarchical aggregation can reduce effective coordination cost closer to
+
+\begin{equation}
+O(\log B)
+\end{equation}
+
+in well-structured deployments.
+
+\paragraph{(c) Adaptive dimension partitioning}
+
+Instead of fixing the number of dimension splits, Harmony can adaptively choose $|\mathcal{B}_{dim}(\pi)|$ according to workload and hardware conditions. When communication becomes dominant, the system should reduce the number of dimension partitions:
+
+\begin{equation}
+|\mathcal{B}_{dim}(\pi)| \downarrow
+\end{equation}
+
+This lowers cross-machine communication while preserving some degree of parallelism.
+
+\paragraph{(d) Colocate frequently co-accessed blocks}
+
+If certain vector partitions and dimension partitions are frequently accessed together, placing them on the same physical node or rack can reduce communication latency. In other words, instead of purely logical balancing, the partition placement should be network-aware.
+
+\paragraph{Why this helps}
+
+These methods reduce the communication term in the query cost:
+
+\begin{equation}
+C_q(\pi) =
+\sum_{d \in \mathcal{B}_{dim}(\pi)}
+\sum_{v \in \mathcal{B}_{vec}(\pi)}
+c_{comp}(d,v,q)
++
+\sum_{d \in \mathcal{B}_{dim}(\pi)}
+\sum_{v \in \mathcal{B}_{vec}(\pi)}
+c_{comm}(d,v,q)
+\end{equation}
+
+Specifically, they aim to reduce
+
+\begin{equation}
+\sum_{d \in \mathcal{B}_{dim}(\pi)}
+\sum_{v \in \mathcal{B}_{vec}(\pi)}
+c_{comm}(d,v,q)
+\end{equation}
+
+which is the dominant term when dimension partitioning becomes fine-grained.
+
+\subsubsection{Solution 2: Making the Cost Model More Adaptive and Robust}
+
+The second limitation is that Harmony depends on a cost model built from historical workload and offline hardware profiling. This can become inaccurate when workloads shift over time.
+
+\paragraph{(a) Online cost model updating}
+
+Instead of relying only on historical profiling, Harmony can update its cost estimates continuously using recent query statistics. The imbalance factor should be recalculated from a sliding window of recent queries:
+
+\begin{equation}
+\mathcal{I}_t(\pi) =
+\sqrt{
+\frac{1}{N}
+\sum_{n=1}^{N}
+\left(
+Load_t(n,\pi)-\bar{L}_t
+\right)^2
+}
+\end{equation}
+
+where $Load_t(n,\pi)$ and $\bar{L}_t$ are computed over recent time interval $t$.
+
+This makes the model responsive to workload drift.
+
+\paragraph{(b) Dynamic adjustment of $\alpha$}
+
+Harmony already uses $\alpha$ as the penalty weight for imbalance:
+
+\begin{equation}
+C(\pi,Q) = \sum_{q \in Q} C_q(\pi) + \alpha \cdot \mathcal{I}(\pi)
+\end{equation}
+
+Instead of keeping $\alpha$ fixed from offline profiling, the system can adapt $\alpha$ online according to observed straggler effects and queueing delays. For example, if imbalance is causing tail latency, then increase $\alpha$:
+
+\begin{equation}
+\alpha_t \uparrow \quad \text{when tail latency increases}
+\end{equation}
+
+If communication is more problematic than imbalance, reduce $\alpha$:
+
+\begin{equation}
+\alpha_t \downarrow
+\end{equation}
+
+\paragraph{(c) Multi-plan or hybrid plan caching}
+
+Rather than maintaining only one ``best'' partition plan, Harmony can maintain several candidate plans for different workload regimes. Then, based on observed query skewness or hot partitions, it can switch to the most suitable plan without rebuilding everything from scratch.
+
+Formally, instead of one optimal plan,
+
+\begin{equation}
+\pi^* = \arg\min_{\pi} C(\pi,Q)
+\end{equation}
+
+the system can keep a set of plans
+
+\begin{equation}
+\Pi = \{\pi_1,\pi_2,\ldots,\pi_m\}
+\end{equation}
+
+and choose dynamically:
+
+\begin{equation}
+\pi_t^* = \arg\min_{\pi \in \Pi} C_t(\pi,Q_t)
+\end{equation}
+
+\paragraph{(d) Query-skew prediction}
+
+If the system predicts upcoming hot vector partitions using recent trends, it can proactively rebalance routing or replication before overload occurs. This reduces the chance that the chosen partition plan becomes obsolete.
+
+\paragraph{Why this helps}
+
+These methods improve the accuracy of the overall cost function and prevent poor partition choices caused by stale assumptions. They make Harmony more robust when query patterns are not stationary.
+
+\subsubsection{Solution 3: Improving Distributed Pruning Efficiency}
+
+The third limitation is that distributed pruning loses effectiveness because pruning decisions require synchronization across nodes.
+
+\paragraph{(a) Progressive upper/lower bound pruning}
+
+Instead of waiting for all partial distances, each node can maintain a lower bound on the final distance:
+
+\begin{equation}
+LB_m(q,x) = \sum_{k=1}^{m} d_k(q,x)
+\end{equation}
+
+If
+
+\begin{equation}
+LB_m(q,x) > T
+\end{equation}
+
+where $T$ is the current best threshold, the candidate can be pruned immediately without waiting for the remaining nodes.
+
+This turns pruning from a fully synchronized decision into an incremental one.
+
+\paragraph{(b) Reorder dimension blocks by pruning power}
+
+Some dimensions contribute more strongly to distinguishing candidates. If Harmony processes the most informative dimension partitions earlier in the pipeline, poor candidates will exceed the threshold sooner.
+
+Let the distance be
+
+\begin{equation}
+d(q,x)=\sum_{k=1}^{B} d_k(q,x)
+\end{equation}
+
+If the blocks are reordered such that
+
+\begin{equation}
+d_1, d_2, \ldots
+\end{equation}
+
+represent the most discriminative dimensions first, then pruning happens earlier, reducing downstream computation and communication.
+
+\paragraph{(c) Local pruning with threshold propagation}
+
+A coordinator or upstream node can propagate an updated threshold $T$ to later stages of the pipeline. Once a good candidate is found, weaker candidates can be discarded more aggressively by downstream nodes.
+
+This creates a lightweight pruning pipeline where nodes do not need to wait for full synchronization for every candidate.
+
+\paragraph{(d) Candidate batching}
+
+Instead of synchronizing for every vector independently, Harmony can process candidates in batches. Partial pruning decisions are made batch-wise, reducing per-candidate synchronization overhead.
+
+\paragraph{(e) Approximate pruning}
+
+If exact pruning is too expensive, Harmony can allow small pruning errors in exchange for faster execution. For example, prune when
+
+\begin{equation}
+LB_m(q,x) > T - \delta
+\end{equation}
+
+where $\delta$ is a safety margin. This slightly risks false pruning but can significantly reduce latency.
+
+\paragraph{Why this helps}
+
+These methods reduce the dependence on the slowest node and increase the effective pruning ratio. Instead of the pruning efficiency collapsing to
+
+\begin{equation}
+\min(r_1,r_2,\ldots,r_B)
+\end{equation}
+
+where $r_k$ is the local pruning rate at node $k$, the pipeline can prune incrementally and asynchronously, allowing earlier elimination of bad candidates.
+
+\subsubsection{Integrated Improvement Direction}
+
+A stronger next-generation version of Harmony could combine all three solution directions:
+
+\begin{itemize}
+\item \textbf{Communication-aware hybrid partitioning} to reduce network overhead,
+\item \textbf{Online adaptive cost modeling} to remain stable under workload drift,
+\item \textbf{Asynchronous or bound-based pruning} to improve distributed pruning efficiency.
+\end{itemize}
+
+Then the new optimization objective would still follow Harmony's general form,
+
+\begin{equation}
+C(\pi,Q) = \sum_{q \in Q} C_q(\pi) + \alpha \cdot \mathcal{I}(\pi)
+\end{equation}
+
+but with improved internal estimation of
+
+\begin{equation}
+C_q(\pi)
+\end{equation}
+
+through reduced communication and better pruning, and improved estimation of
+
+\begin{equation}
+\mathcal{I}(\pi)
+\end{equation}
+
+through online monitoring and adaptive routing.
+
+\subsubsection{Summary}
+
+The three main limitations of Harmony can be addressed as follows:
+
+\begin{itemize}
+\item \textbf{Communication overhead} can be reduced by compressing partial results, using hierarchical aggregation, adapting the number of dimension partitions, and colocating frequently co-accessed blocks.
+\item \textbf{Cost model dependence} can be improved by online updating, dynamic $\alpha$ adjustment, multi-plan caching, and query-skew prediction.
+\item \textbf{Distributed pruning inefficiency} can be mitigated using progressive bounds, better dimension ordering, threshold propagation, batching, and approximate pruning.
+\end{itemize}
+
+These extensions would preserve Harmony's core strengths while making it more scalable, more adaptive, and more efficient in real distributed ANN deployments.

@@ -1,0 +1,212 @@
+\section{Challenges in Distributed Approximate Nearest Neighbor Search}
+
+Distributed vector databases promise scalable and efficient Approximate Nearest Neighbor Search (ANNS). However, achieving high throughput and stable performance across distributed systems introduces several system-level challenges. In particular, three major challenges arise when combining partitioning strategies, distributing queries efficiently, and applying pruning techniques in a distributed environment.
+
+\subsection{Challenge 1: Combining Partitioning Strategies in ANNS}
+
+One key challenge is designing an indexing scheme that effectively integrates both \textbf{vector-based partitioning} and \textbf{dimension-based partitioning}. These two strategies provide complementary benefits but are difficult to combine efficiently.
+
+\subsubsection*{Vector-Based Partitioning}
+
+Vector-based partitioning divides the dataset by rows, meaning each machine stores a subset of the vectors.
+
+\begin{equation}
+X =
+\begin{bmatrix}
+x_1 \\
+x_2 \\
+\vdots \\
+x_N
+\end{bmatrix}
+\Rightarrow
+\begin{cases}
+M_1 : \{x_1,\ldots,x_{N/2}\} \\
+M_2 : \{x_{N/2+1},\ldots,x_N\}
+\end{cases}
+\end{equation}
+
+\textbf{Example:}
+
+Assume a dataset contains $1$ billion vectors and $10$ machines are available. Each machine stores $100$ million vectors. When a query arrives, the system can route the query to only a subset of machines using clustering or routing techniques, reducing communication overhead.
+
+Advantages:
+\begin{itemize}
+\item Reduced network communication
+\item Full distance computation can be done locally
+\end{itemize}
+
+\subsubsection*{Dimension-Based Partitioning}
+
+Dimension-based partitioning divides vectors by columns. Each machine stores a subset of vector dimensions.
+
+If vectors have dimension $D=768$, they can be split as:
+
+\begin{equation}
+x = (x_1, x_2, \ldots, x_{768})
+\end{equation}
+
+\begin{align}
+M_1 &: (x_1,\ldots,x_{256}) \\
+M_2 &: (x_{257},\ldots,x_{512}) \\
+M_3 &: (x_{513},\ldots,x_{768})
+\end{align}
+
+Distance computation is then performed in parallel:
+
+\begin{equation}
+d(q,x)=
+\sum_{d=1}^{256}(q_d-x_d)^2
++
+\sum_{d=257}^{512}(q_d-x_d)^2
++
+\sum_{d=513}^{768}(q_d-x_d)^2
+\end{equation}
+
+Advantages:
+\begin{itemize}
+\item Balanced computational load
+\item Reduced memory requirements per machine
+\end{itemize}
+
+\subsubsection*{Difficulty in Combining Both}
+
+When both strategies are combined, machines store tiles of the vector matrix.
+
+Example configuration:
+
+\begin{center}
+\begin{tabular}{c|c}
+Machine & Stored Data \\
+\hline
+$M_1$ & $V_1D_1$ \\
+$M_2$ & $V_1D_2$ \\
+$M_3$ & $V_1D_3$ \\
+$M_4$ & $V_2D_1$ \\
+$M_5$ & $V_2D_2$ \\
+$M_6$ & $V_2D_3$
+\end{tabular}
+\end{center}
+
+In this setup, a query must determine:
+\begin{enumerate}
+\item which vector partitions to search
+\item which dimension partitions to contact
+\item how to aggregate partial results
+\end{enumerate}
+
+This introduces trade-offs between communication overhead and workload balancing, making it difficult to maintain optimal performance under varying workloads.
+
+\subsection{Challenge 2: Efficient Query Distribution in ANNS}
+
+Even with effective data partitioning, distributing queries across machines remains challenging. Poor query distribution can lead to bottlenecks and inefficient resource utilization.
+
+\subsubsection*{Naive Query Distribution}
+
+A naive approach broadcasts queries to all machines:
+
+\begin{equation}
+q \rightarrow \{M_1, M_2, M_3, M_4\}
+\end{equation}
+
+This leads to:
+\begin{itemize}
+\item excessive network traffic
+\item duplicated computation
+\item reduced throughput
+\end{itemize}
+
+\subsubsection*{Example of Query Skew}
+
+Consider a system with four machines:
+
+\begin{center}
+\begin{tabular}{c|c}
+Machine & Query Load \\
+\hline
+$M_1$ & 60\% \\
+$M_2$ & 25\% \\
+$M_3$ & 10\% \\
+$M_4$ & 5\%
+\end{tabular}
+\end{center}
+
+Machine $M_1$ becomes a hotspot. Since system throughput is limited by the most heavily loaded node, overall performance degrades.
+
+In real-world systems such as recommendation engines, queries often concentrate around popular items, which naturally creates skewed workloads.
+
+Thus, query distribution mechanisms must:
+\begin{itemize}
+\item balance load across machines
+\item minimize network communication
+\item adapt to changing query distributions
+\end{itemize}
+
+\subsection{Challenge 3: Effective Pruning in Distributed Environments}
+
+Pruning techniques help reduce computation by eliminating candidates that cannot be nearest neighbors. While pruning works effectively in single-node systems, it becomes more difficult in distributed environments due to synchronization overhead.
+
+\subsubsection*{Example of Partial Distance Computation}
+
+Suppose a vector is split across four machines. Each machine computes a partial distance:
+
+\begin{center}
+\begin{tabular}{c|c}
+Node & Partial Distance \\
+\hline
+Node 1 & 10 \\
+Node 2 & 5 \\
+Node 3 & 7 \\
+Node 4 & 8
+\end{tabular}
+\end{center}
+
+Total distance:
+
+\begin{equation}
+d(q,x) = 10 + 5 + 7 + 8 = 30
+\end{equation}
+
+\subsubsection*{Pruning in a Single Machine}
+
+If the current best distance is $20$, and the partial sum already exceeds $20$, computation can stop immediately.
+
+\begin{equation}
+d_{partial} > d_{best} \Rightarrow \text{prune candidate}
+\end{equation}
+
+\subsubsection*{Problem in Distributed Systems}
+
+Each node only observes its own partial value. Without knowing the global sum, nodes cannot safely prune candidates.
+
+Example pruning rates:
+
+\begin{center}
+\begin{tabular}{c|c}
+Node & Local Pruning Rate \\
+\hline
+Node 1 & 10\% \\
+Node 2 & 20\% \\
+Node 3 & 30\% \\
+Node 4 & 40\%
+\end{tabular}
+\end{center}
+
+Because all nodes must finish computation before pruning decisions are confirmed, the effective pruning becomes:
+
+\begin{equation}
+\min(10,20,30,40) = 10\%
+\end{equation}
+
+Thus, the slowest node determines the overall pruning effectiveness.
+
+\subsection{Summary}
+
+The three challenges highlight the difficulties of scaling ANN search in distributed systems:
+
+\begin{itemize}
+\item Combining vector and dimension partitioning introduces trade-offs between communication and load balancing.
+\item Efficient query distribution is required to prevent machine hotspots and minimize network overhead.
+\item Pruning becomes less effective due to synchronization requirements across distributed nodes.
+\end{itemize}
+
+Addressing these challenges is critical for building scalable distributed vector databases capable of maintaining high throughput and low latency under diverse workloads.

@@ -1,0 +1,94 @@
+\documentclass[11pt]{article}
+\usepackage{geometry}
+\usepackage{graphicx}
+\usepackage{authblk}
+\geometry{margin=1in}
+
+\title{Exploratory Research Project Proposal\\
+Using Harmony for Skew-Resilient Network Flow Analytics}
+
+\author[1]{Yateeka Goyal}
+\author[1]{Apu Kumar Chakroborti}
+
+\affil[1]{Advanced Computer Networks}
+
+\date{}
+
+\begin{document}
+
+\maketitle
+
+\section{Mid-Semester Progress Report}
+
+\subsection{Work Completed}
+
+At this stage, we have established the core framework required to evaluate skew-resilient distributed similarity search for network flow analytics.
+
+We began by studying distributed vector similarity search systems and the Harmony architecture, focusing on its hybrid partitioning strategy and dimension-level pruning mechanisms. Based on this, we refined our research problem toward addressing load imbalance caused by skewed and bursty network traffic.
+
+For experimentation, we selected the :contentReference[oaicite:0]{index=0} dataset. The primary motivation for choosing this dataset is that it provides realistic, labeled network flow data with diverse attack scenarios such as DDoS, brute force, and port scanning. These attack patterns naturally introduce bursty and skewed traffic behavior, making the dataset suitable for simulating non-uniform workloads required for evaluating our system.
+
+We processed the dataset by extracting numerical flow features, removing irrelevant metadata, handling missing values, and transforming flows into fixed-length vector representations. The data was then standardized and reduced in dimensionality to construct a suitable vector search workload.
+
+Using this processed data, we developed an experimental pipeline consisting of:
+
+\begin{itemize}
+    \item A vector-only baseline using shard-based partitioning
+    \item A dimension-based baseline performing partial similarity computations
+    \item A hybrid Harmony-inspired system combining vector routing with dimension-level pruning
+\end{itemize}
+
+We also implemented workload generation strategies to simulate both uniform query distributions and skewed workloads representing hotspot traffic scenarios such as DDoS bursts.
+
+In addition, we designed our system to closely follow the Harmony framework, including:
+
+\begin{itemize}
+    \item Prewarming to initialize top-$k$ thresholds
+    \item Vector-level routing using clustering
+    \item Dimension-level processing pipelines with early pruning
+    \item Global threshold updates during query execution
+\end{itemize}
+
+\subsection{Dataset Limitations}
+
+While the CIC-IDS2017 dataset provides realistic flow-level data and attack patterns, it has several limitations in the context of our research.
+
+First, the dataset is collected in an offline setting and does not represent true high-speed network environments where millions of flows are generated per second. As a result, it does not capture real-time ingestion challenges or system-level latency effects.
+
+Second, the dataset does not include any notion of distributed system behavior such as node-level load, communication overhead, or partition-level imbalance. Therefore, distributed execution and load imbalance must be simulated within our experimental framework.
+
+Third, the dataset provides tabular flow features rather than learned embedding vectors. Consequently, additional preprocessing and transformation are required to construct vector representations suitable for similarity search.
+
+Despite these limitations, the dataset serves as a practical and realistic workload generator for evaluating skew-aware system behavior.
+
+\subsection{Challenges}
+
+Several key challenges were encountered during the development process.
+
+A major challenge is that the Harmony system does not have a publicly available implementation. The original work provides only algorithmic descriptions and pseudocode. As a result, the current challenge lies in translating this pseudocode into a working system while preserving correctness and efficiency.
+
+Another challenge involves adapting Harmony, which is designed for generic embedding datasets, to network flow data. This required careful feature preprocessing and ensuring that similarity computations remain meaningful in this domain.
+
+Simulating realistic skewed workloads also proved challenging. Although the dataset contains bursty patterns, constructing controlled and repeatable skew scenarios required additional workload design.
+
+Furthermore, implementing dimension-level pruning and maintaining correct global threshold updates across partitions introduced complexity. Incorrect pruning can lead to loss of accuracy, while conservative pruning reduces performance benefits.
+
+\subsection{Re-evaluation and Plan for Completion}
+
+Based on our progress so far, we have refined our project scope to focus on simulation-based evaluation rather than real-world deployment.
+
+In the remaining phase of the project, we plan to:
+
+\begin{itemize}
+    \item Conduct systematic experiments under uniform and skewed workloads
+    \item Compare vector-only, dimension-based, and hybrid approaches
+    \item Measure key metrics including tail latency, throughput, and load imbalance
+    \item Analyze system behavior under varying levels of traffic skew
+\end{itemize}
+
+We also plan to improve our implementation by tuning partitioning strategies, refining routing mechanisms, and optimizing pruning thresholds.
+
+Finally, we will consolidate our findings, generate visualizations, and complete the final report and presentation.
+\input{flowchart2}
+
+\end{document}

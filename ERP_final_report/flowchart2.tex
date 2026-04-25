@@ -1,0 +1,53 @@
+\documentclass[11pt]{article}
+
+\usepackage{geometry}
+\usepackage{tikz}
+\usetikzlibrary{arrows.meta, positioning}
+
+\geometry{margin=1in}
+
+\begin{document}
+
+\begin{center} % optional: centers the diagram
+\begin{tikzpicture}[
+    node distance=2cm,
+    every node/.style={
+        draw,
+        rectangle,
+        rounded corners,
+        align=center,
+        minimum width=3cm,
+        minimum height=1cm
+    },
+    arrow/.style={->, thick}
+]
+
+% Nodes
+\node (flows) {Network Flows};
+\node (embed) [below of=flows] {Vector Embeddings};
+\node (cluster) [below of=embed] {Clustering};
+
+\node (c1) [below left=1.5cm and 2cm of cluster] {Cluster 1 \\ HTTP};
+\node (c2) [below of=cluster] {Cluster 2 \\ Video};
+\node (c3) [below right=1.5cm and 2cm of cluster] {Cluster 3 \\ Attack};
+
+\node (n1) [below of=c1] {Node 1};
+\node (n2) [below of=c2] {Node 2};
+\node (n3) [below of=c3, draw=red, very thick] {Node 3 \\ Hotspot};
+
+% Arrows
+\draw[arrow] (flows) -- (embed);
+\draw[arrow] (embed) -- (cluster);
+
+\draw[arrow] (cluster) -- (c1);
+\draw[arrow] (cluster) -- (c2);
+\draw[arrow] (cluster) -- (c3);
+
+\draw[arrow] (c1) -- (n1);
+\draw[arrow] (c2) -- (n2);
+\draw[arrow] (c3) -- (n3);
+
+\end{tikzpicture}
+\end{center}
+
+\end{document}

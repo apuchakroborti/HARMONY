@@ -1,0 +1,221 @@
+\documentclass[10pt,twocolumn]{article}
+
+\usepackage[margin=0.65in]{geometry}
+\usepackage{amsmath}
+\usepackage{graphicx}
+\usepackage{times}
+\usepackage{url}
+\usepackage{cite}
+\usepackage{float}
+\setlength{\columnsep}{0.2in}
+\setlength{\textfloatsep}{8pt plus 1pt minus 2pt}
+\setlength{\abovecaptionskip}{4pt}
+\setlength{\belowcaptionskip}{-4pt}
+
+\title{\textbf{Skew-Resilient Distributed Similarity Search for Network Flow Analytics using a Harmony-Inspired Architecture}}
+\author{Apu Kumar Chakroborti, Yateeka Goyal }
+\date{}
+
+\begin{document}
+\maketitle
+\vspace{-2.2em}
+\small
+
+\begin{abstract}
+Modern network monitoring systems increasingly rely on high-dimensional vector embeddings to support real-time similarity search for anomaly detection, intrusion detection, and traffic classification. While distributed vector search systems can scale these workloads, their performance often degrades under skewed and bursty traffic, where many queries target a small number of hot partitions. This creates severe load imbalance, increases tail latency, and reduces throughput. In this work, we present a Harmony-inspired architecture for skew-resilient network flow analytics and extend it with a stepwise compression and pruning strategy. The proposed design combines vector-based partitioning, dimension-level computation, threshold-based pruning, residual-based storage, and quantized residual representations. Experimental results show that the hybrid architecture improves throughput, reduces P99 latency, and achieves near-uniform load distribution under skewed workloads, while the compression-oriented extension substantially reduces storage with a controllable recall-efficiency trade-off. The project artifacts are available in two repositories: \url{https://github.com/Yateeka/ADCN-Project}, which contains the project implementation and evaluation workflow, and \url{https://github.com/apuchakroborti/HARMONY}, which contains the Harmony-based codebase and related development artifacts used in this study. These results highlight the value of jointly optimizing partitioning, pruning, and compression for scalable network flow analytics.
+\end{abstract}
+
+\section{Problem Definition}
+Modern network monitoring systems generate massive streams of flow records that must be processed with low latency for tasks such as anomaly detection, attack detection, and traffic classification. Recent systems increasingly represent flows as high-dimensional embeddings and use approximate nearest neighbor search to identify similar traffic patterns in real time. As traffic volume grows, distributed vector search becomes necessary to maintain throughput and responsiveness.
+
+However, existing distributed similarity search systems often assume relatively balanced query distributions. In practice, network traffic is rarely uniform. Flash crowds, popular applications, and attack events such as Distributed Denial-of-Service (DDoS) can cause many queries to concentrate on a small subset of clusters or partitions. This skew creates hotspots in the distributed index, overloads a subset of nodes, increases tail latency, and reduces effective throughput.
+
+Harmony addresses part of this challenge by combining vector-based and dimension-based partitioning so that both communication and computation can be balanced across machines. The original system chooses a partition plan $\pi$ by minimizing
+\[
+C(\pi,Q)=\sum_{q\in Q} C_q(\pi)+\alpha I(\pi),
+\]
+where $C_q(\pi)$ denotes query processing cost and $I(\pi)$ captures workload imbalance.
+
+\section{Proposed Approach}
+In this work, we adapt the Harmony design to the setting of skew-resilient network flow analytics and extend it with a stepwise compression and pruning strategy. Beyond improving skew tolerance, we also investigate how storage efficiency can be improved without severely harming retrieval quality. To do this, we integrate residual-based representations, quantized residual storage, and worst-heap-based pruning into the distributed ANN pipeline.
+
+The main contributions of this paper are threefold. First, we present a hybrid distributed architecture for network flow analytics that combines vector routing and dimension-level computation to reduce skew-induced hotspot effects. Second, we introduce a stepwise improvement path based on residual storage, quantized residuals, and stronger pruning to reduce storage cost while preserving useful recall. Third, we provide an integrated evaluation that combines system-level skew-resilience metrics, including throughput, P99 latency, and load imbalance, with compression-oriented metrics such as recall and storage usage. The implementation and experiments are documented in \url{https://github.com/Yateeka/ADCN-Project}, while \url{https://github.com/apuchakroborti/HARMONY} provides the Harmony-oriented repository context used to frame and develop the system.
+
+\section{Technical Novelty}
+This work differs from prior Harmony-based discussion in two important ways. First, it applies the distributed vector search design specifically to network flow analytics, where skewed and bursty workloads are central rather than incidental. Second, it extends the basic hybrid architecture with residual-based storage, quantized residual compression, and worst-heap-based pruning so that the system can be studied not only from the perspective of throughput and latency, but also from the perspective of storage efficiency and recall trade-offs. The design is therefore not a direct reproduction of Harmony~\cite{xu2025harmony}; instead, it is a network-analytics-oriented extension that combines ideas from distributed ANN search and error-bounded compression~\cite{di2025survey}.
+
+\section{Methodology and System Design}
+Our methodology follows a step-by-step design process that starts from the original Harmony-inspired distributed ANN pipeline and then incrementally extends it with storage- and pruning-oriented improvements. The goal is to preserve the benefits of distributed search under skew while improving efficiency and reducing memory cost.
+
+\subsection{Step 1: Data Representation and Clustering}
+Each network flow is represented as a high-dimensional embedding vector. To organize the search space, we first cluster the dataset using K-Means. Clustering serves two purposes. First, it creates vector partitions that can be distributed across workers. Second, it provides cluster centroids that later support residual encoding. At query time, the distance between a query and the centroids is used to identify the most relevant partitions for search.
+
+\subsection{Step 2: Hybrid Partition Selection}
+After clustering, we evaluate candidate vector/dimension partition layouts such as $8\times1$, $4\times2$, $2\times4$, and $1\times8$. These layouts define how much of the search is distributed by vectors and how much is distributed by dimensions. The partition plan is selected using Harmony's cost-model intuition, which balances computation, communication, and load imbalance. In our evaluation, the $4\times2$ plan provided the best compromise and was selected as the main hybrid layout.
+
+\subsection{Step 3: Query Routing to Relevant Partitions}
+When a query arrives, it is compared against the cluster centroids, and only the most relevant clusters are searched. This routing step reduces the candidate search space and prevents unnecessary work across unrelated partitions. However, because skewed traffic can cause many queries to target the same clusters, routing alone is not sufficient for load balancing, which motivates the next stage.
+
+\subsection{Step 4: Dimension-Level Distributed Computation}
+Within each selected vector partition, similarity computation is further distributed across dimension blocks. Instead of evaluating the full distance on one worker, partial distance contributions are computed across multiple workers and then accumulated. This hybrid design spreads computation more evenly across the system and helps mitigate hotspot formation when cluster popularity is skewed.
+
+At a high level, the core architecture therefore consists of three tightly connected components: vector partitioning for routing, dimension-level processing for distributed computation, and threshold-based pruning for early candidate elimination. Together, these components improve load balancing, reduce tail latency, and make the system more resilient to bursty and skewed traffic. We model the total query cost as
+\[
+C = C_{comp} + C_{comm} + \alpha \cdot I,
+\]
+where $C_{comp}$ is computation cost, $C_{comm}$ is communication cost, and $I$ is the imbalance penalty.
+
+\subsection{Step 5: Early and Worst-Heap-Based Pruning}
+To reduce unnecessary computation, the system prunes candidates as early as possible. In the baseline hybrid pipeline, pruning is based on partial distances and upper-bound estimates. In the improved version, pruning is strengthened using the current worst distance in the top-$k$ heap. Once a few strong candidates are found, any candidate whose partial or lower-bound distance already exceeds the current top-$k$ threshold is discarded immediately. This reduces both computation and communication overhead.
+
+\subsection{Step 6: Residual-Based Storage}
+To reduce storage overhead, we replace raw vector storage with residual storage. After clustering, each vector $x$ is rewritten relative to its assigned centroid $\mu_{c(x)}$ as
+\[
+r=x-\mu_{c(x)}.
+\]
+Residuals have lower dynamic range than raw vectors, making them easier to compress while still preserving the structure needed for similarity search. As a first step, these residuals are stored in half precision.
+
+\subsection{Step 7: Quantized Residual Compression}
+We then compress the residuals further into signed 8-bit representations using an error-bounded quantization scheme. The error bound controls the trade-off between fidelity and compression. Smaller bounds preserve the geometry of the residuals more accurately, while larger bounds yield higher compression but may reduce recall. This step allows us to study how far storage can be reduced without making search quality unacceptable.
+
+\subsection{Step 8: Experimental Evaluation}
+Finally, we evaluate the full methodology under both balanced and skewed query workloads. The evaluation was implemented on a single machine while emulating a distributed environment with eight worker threads acting as data nodes and one main thread acting as the client/master node. The worker threads communicated through queues, allowing us to model message passing for raw, residual, and quantized search without requiring a physical cluster.
+
+We evaluated candidate partition layouts $8\times1$, $4\times2$, $2\times4$, and $1\times8$ under balanced and skewed queries. Based on the estimated execution cost, the $4\times2$ layout was selected as the best hybrid vector/dimension partition. After fixing this layout, additional query sets were used to evaluate throughput, P99 latency, load imbalance, recall, and storage. This step-by-step methodology makes it possible to isolate the effect of hybrid partitioning, pruning, and compression while also understanding how these design choices interact in the final system.
+
+\subsection{Stepwise Improvement Strategy}
+Our first improvement was to replace raw vector storage with cluster-wise residual storage. After clustering the dataset with K-Means, each vector $x$ is represented as
+\[
+r=x-\mu_{c(x)},
+\]
+where $\mu_{c(x)}$ is the centroid of the assigned cluster. Residuals have smaller dynamic range than raw vectors, making them easier to compress while preserving geometric structure. As an initial low-risk step, we stored residuals in half precision without changing the search pipeline.
+
+The second improvement was to compress each residual dimension more aggressively into signed 8-bit integers. To control distortion, we used an error-bounded lossy quantization approach inspired by prior work on scientific-data compression~\cite{di2025survey}. For a residual component, quantization is defined as
+\[
+Q_{\mathrm{bin}}(x)=\left(\frac{X-C}{2\times eb}\right)^{\!\mathrm{round}},
+\]
+and then clipped to the signed 8-bit range $[-128,127]$.
+
+The third improvement was to combine quantized residual search with worst-heap-based pruning. During distributed distance accumulation, whenever a candidate's lower-bound or partial distance exceeds the current worst top-$k$ distance, that candidate is discarded immediately. This becomes especially effective once a few strong candidates establish a reliable threshold.
+
+\section{Evaluation and Results}
+The evaluation was implemented on a single machine while emulating a distributed environment with eight worker threads acting as data nodes and one main thread acting as the client/master node. The worker threads communicated through queues, allowing us to model message passing for raw, residual, and quantized search without requiring a physical cluster.
+
+We evaluated candidate partition layouts $8\times1$, $4\times2$, $2\times4$, and $1\times8$ under balanced and skewed queries. Based on the estimated execution cost, the $4\times2$ layout was selected as the best hybrid vector/dimension partition. After fixing this layout, additional query sets were used to evaluate throughput, P99 latency, load imbalance, recall, and storage.
+
+\subsection{Performance under Balanced and Skewed Workloads}
+Figure~\ref{fig:throughput} and Figure~\ref{fig:latency} summarize the main system-level behavior under skewed workloads. The hybrid Harmony-inspired design achieves approximately 680 QPS, compared to 520 QPS for the dimension-based approach and 400 QPS for the vector baseline. At the same time, P99 latency drops to roughly 15 ms compared with 40 ms in the vector baseline. These results show that combining vector routing with distributed dimension-level computation improves both throughput and tail latency when traffic is concentrated on hot regions.
+
+ \begin{figure}[H]
+ \centering
+ \includegraphics[width=\columnwidth]{figures/throughput.png}
+ \caption{Throughput comparison across systems under skewed workload.}
+ \label{fig:throughput}
+ \end{figure}
+
+ \begin{figure}[H]
+ \centering
+ \includegraphics[width=\columnwidth]{figures/p99_latency.png}
+ \caption{P99 latency comparison under skewed workload.}
+ \label{fig:latency}
+ \end{figure}
+
+Figure~\ref{fig:imbalance} and Figure~\ref{fig:imbalance-latency} explain why this improvement occurs. The load imbalance ratio decreases from about 2.5 in the vector baseline to approximately 1.05 in the proposed system, indicating near-uniform work distribution. The imbalance-versus-latency plot further shows a strong correlation between hotspot severity and latency, confirming that the hybrid design is more resilient under skew. Under balanced workloads, the system also remains stable, but the greatest relative benefit appears when skew pushes simpler partitioning schemes toward hotspot formation.
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=\columnwidth]{figures/imbalance.png}
+\caption{Load imbalance ratio across systems.}
+\label{fig:imbalance}
+\end{figure}
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=\columnwidth]{figures/imbalance_vs_latency.png}
+\caption{Impact of load imbalance on latency.}
+\label{fig:imbalance-latency}
+\end{figure}
+
+\subsection{Compression, Recall, and Pruning}
+Figure~\ref{fig:qps-recall} compares throughput and recall across raw, residual, and quantized representations. The plot shows that pruning consistently improves throughput by eliminating low-quality candidates early. Quantized residual methods remain competitive with full-precision search despite much lower storage cost, which indicates that residual-based compression preserves enough geometric structure for useful ANN retrieval. Under skewed workloads, the same overall patterns remain visible, although hotspot effects cause a modest efficiency drop.
+
+ \begin{figure}[H]
+ \centering
+ \includegraphics[width=\columnwidth]{figures/qps_vs_recall_full.png}
+ \caption{QPS versus Recall across base, residual, and quantized methods with and without pruning.}
+ \label{fig:qps-recall}
+ \end{figure}
+
+Figure~\ref{fig:error-bound} explains how the quantization parameter affects this trade-off. If the error bound is too large, quantization becomes too coarse and recall drops because important structure in the residual vectors is lost. If the error bound is too small, the bins become too fine, which increases clipping pressure or reduces the practical storage benefit. The most effective operating point lies between these two extremes, where compression remains substantial without excessively harming retrieval quality.
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=\columnwidth]{figures/quantized_error_bounds.png}
+\caption{Comparison of quantized residual search across error bounds.}
+\label{fig:error-bound}
+\end{figure}
+
+\subsection{Storage Reduction}
+Figure~\ref{fig:storage} summarizes the storage benefit of the stepwise design. The raw base-vector representation requires 118.12~MiB, exact residual storage reduces this to 59.30~MiB, and quantized residual storage reduces it further to 30.01~MiB. This plot makes clear that the largest savings come from compressing the vector payload rather than from changing the metadata structure. Cluster labels and centroids contribute only a small, mostly fixed overhead across all methods.
+
+Taken together, the plots in this section show that the overall methodology improves the system along multiple axes at once. Hybrid partitioning improves load balance and latency under skew, pruning improves efficiency by reducing unnecessary computation, and residual-based compression lowers storage cost while preserving a usable recall-efficiency trade-off.
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=\columnwidth]{figures/storage_comparison.png}
+\caption{Storage comparison of full precision, residual, and quantized residual representations.}
+\label{fig:storage}
+\end{figure}
+
+\section{Insights and Analysis}
+The results suggest that the strongest benefit of the proposed system appears under skewed workloads, where hybrid partitioning significantly improves load balance and reduces tail latency compared with simpler baselines. The compression-oriented extension also shows that storage can be reduced substantially without completely sacrificing retrieval quality, but the error bound must be selected carefully. This means the system should be understood as a joint optimization problem: partitioning, pruning, and compression influence one another, and improving only one of them in isolation may not produce the best overall behavior.
+
+An equally important insight is that practical systems research does not require uniformly positive results to be valuable. In our experiments, some advanced mechanisms introduced nontrivial coordination and tuning overhead. That outcome is still useful because it shows where the theoretical appeal of a hybrid design meets real implementation trade-offs in workload skew, partial-distance pruning, and quantized storage.
+
+\section{Changes from Proposal}
+Compared with the original proposal, the final project expanded from a pure Harmony-style skew-resilience study into a broader investigation of storage-efficient distributed ANN search. The initial focus was primarily on throughput, latency, and load balance under skewed traffic. During implementation and evaluation, the scope evolved to include residual-based storage, quantized residual compression, recall-oriented analysis, and stronger pruning. This change was motivated by the observation that practical deployment requires balancing system performance with storage cost, not just improving routing and computation.
+
+\section{Limitations in the Baseline}
+Although the Harmony-inspired architecture improves skew resilience, three practical limitations remain. First, storing full-precision base vectors is expensive. Second, skewed traffic can still create hot regions that stress a subset of nodes even when partitioning is hybrid. Third, pruning based only on partial distances becomes weaker in high dimensions because many candidates remain close for too long.
+
+These limitations motivated a stepwise improvement path rather than a full redesign. The goal was to preserve Harmony's distributed execution model while reducing storage overhead, controlling reconstruction error, and improving pruning effectiveness.
+
+\section{Conclusion}
+This final report combines the ERP and IRP investigations into a single view of skew-resilient distributed similarity search for network flow analytics. The resulting system preserves Harmony's distributed execution model while extending it with residual-based storage, quantized compression, and stronger pruning.
+
+Overall, the merged results show that the Harmony-inspired architecture provides strong skew resilience, while the compression-oriented improvements provide substantial storage savings with a controllable recall-efficiency trade-off. Future work should focus on improving recall further, calibrating adaptive triggers more carefully, and validating the design in a fully distributed deployment.
+
+\section{Collaboration and Contributions}
+The contributions of the two group members are summarized as follows.
+
+\textbf{Author 1: Apu Kumar Chakroborti.} Apu Kumar Chakroborti investigated the project direction, identified the Harmony paper as the foundation for the work, and implemented the Harmony-style system from scratch in C++. He then extended the implementation with two major improvements: residual-based storage and quantized residual-based search. In addition, he analyzed how the resulting system and methodology could be interpreted from a broader perspective for modern network monitoring and network flow analytics.
+
+\textbf{Author 2: Yateeka Goyal.} Yateeka Goyal contributed to system implementation, dataset preprocessing, experimental evaluation, result analysis, and report writing.
+
+If there are any concerns regarding fairness or balance of contribution, these should be discussed directly with the instructor.
+
+\section{Use of AI Tools}
+AI tools were used to assist in various stages of this project, including:
+
+\begin{itemize}
+    \item Code debugging and optimization suggestions
+    \item Structuring and formatting the report in IEEE style
+    \item Improving clarity and coherence of written sections
+    \item Suggesting how to implement a distributed simulation environment on a single machine using a multithreaded design, where each thread acts as a logical node
+\end{itemize}
+
+\begin{thebibliography}{9}
+
+\bibitem{xu2025harmony}
+Q.~Xu, F.~Zhang, C.~Li, L.~Cao, Z.~Chen, J.~Zhai, and X.~Du,
+``Harmony: A scalable distributed vector database for high-throughput approximate nearest neighbor search,''
+\textit{Proceedings of the ACM on Management of Data}, vol.~3, no.~4, pp.~1--28, 2025.
+
+\bibitem{di2025survey}
+S.~Di \textit{et al.},
+``A Survey on Error-Bounded Lossy Compression for Scientific Datasets,''
+\textit{ACM Computing Surveys}, vol.~57, no.~11, article~287, pp.~1--38, 2025.
+
+\end{thebibliography}
+
+\end{document}

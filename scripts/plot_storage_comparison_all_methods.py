@@ -49,7 +49,7 @@ def main() -> None:
     ap = argparse.ArgumentParser(description="Compare storage across base, residual-exact, and quantized pipelines.")
     ap.add_argument(
         "--dataset-dir",
-        default="/home/achakroborti1/ann-benchmark/forked_RaBitQ/RaBitQ/data/cifar60k",
+        default="/home/achakroborti1/ann-benchmark/harmony/data/cifar60k",
     )
     ap.add_argument(
         "--residual-results-csv",
@@ -57,7 +57,7 @@ def main() -> None:
     )
     ap.add_argument(
         "--quantized-results-csv",
-        default="outputs/workflow/quantized_residual_final_evaluation/pruning_off/quantized_final_eval_results_pruning_off.csv",
+        default="outputs/workflow/quantized_residual_final_evaluation/eb_0p001/pruning_off/quantized_final_eval_results_pruning_off.csv",
     )
     ap.add_argument(
         "--out",

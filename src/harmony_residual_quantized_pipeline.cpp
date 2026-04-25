@@ -97,7 +97,7 @@ private:
 
 struct Config {
     string stage = "all";
-    string dataset_dir = "/home/achakroborti1/ann-benchmark/forked_RaBitQ/RaBitQ/data/cifar60k";
+    string dataset_dir = "/home/achakroborti1/ann-benchmark/harmony/data/cifar60k";
     string output_dir = "outputs/harmony_quantized_cpp";
     int topk = 10;
     int nq = 100;

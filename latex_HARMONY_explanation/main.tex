@@ -1,0 +1,59 @@
+\documentclass[11pt]{article}
+
+\usepackage{amsmath,amssymb}
+\usepackage{booktabs}
+\usepackage{array}
+\usepackage{multirow}
+\usepackage{graphicx}
+\usepackage{xcolor}
+\usepackage{cite}
+\usepackage{url}
+
+\title{Challenges in Distributed Approximate Nearest Neighbor Search\\
+in HARMONY}
+
+\author{
+Apu Kumar Chakroborti\\
+Department of Computer Science\\
+Georgia State University\\
+Atlanta, Georgia, USA\\
+\texttt{your\_email@example.com}
+}
+
+\begin{document}
+
+\maketitle
+
+\begin{abstract}
+Distributed vector databases enable scalable and efficient Approximate Nearest Neighbor Search (ANNS) over large-scale high-dimensional data. However, achieving high throughput and stable performance in distributed environments requires addressing several important system-level challenges. In particular, three major issues arise: combining vector-based and dimension-based partitioning strategies, distributing queries efficiently across machines, and performing effective pruning with low synchronization overhead. Vector-based partitioning reduces communication cost by colocating vectors, while dimension-based partitioning helps balance computation, but integrating both requires careful coordination. Efficient query routing is also essential to avoid bottlenecks, reduce network traffic, and handle skewed workloads. Furthermore, pruning techniques that work well in single-node systems become less effective in distributed settings because pruning decisions depend on partial results from multiple machines. This paper explains these three challenges with examples and discusses why they are important for designing scalable distributed ANNS systems such as HARMONY.
+\end{abstract}
+
+\input{types_of_quantization}
+% \input{4_system_design}
+% \input{4_2_cost_model}
+\input{technical_implementation_report}
+% \input{4_2_1_example_application}
+% \input{4_2_2_query_load_distribution}
+% \input{limitations_of_harmony}
+% \input{probable_solutions}
+
+% \input{summaries}
+% \begin{IEEEkeywords}
+% Approximate nearest neighbor search, distributed vector database, HARMONY, partitioning, query distribution, pruning, high-dimensional data
+% \end{IEEEkeywords}
+
+
+
+% \section{Introduction}
+
+% Distributed Approximate Nearest Neighbor Search (ANNS) has become increasingly important due to the rapid growth of large-scale embedding data in applications such as recommendation systems, semantic search, image retrieval, and scientific data analysis. As dataset sizes continue to grow beyond the capacity of a single machine, distributed vector databases provide a practical way to scale storage and search throughput.
+
+% Among recent distributed ANNS systems, HARMONY is notable for exploring a hybrid design that combines vector-based partitioning and dimension-based partitioning. This design aims to reduce communication overhead, improve load balancing, and support high-throughput query processing. However, such a distributed design introduces several challenges that do not appear, or appear less severely, in single-node ANN systems.
+
+% In this paper, we explain three central challenges in distributed ANNS. First, combining multiple partitioning strategies requires balancing communication efficiency and workload distribution. Second, queries must be routed and assigned carefully to avoid hotspots and maintain low latency. Third, pruning techniques become harder to apply effectively because distributed distance computation requires synchronization among machines. Understanding these challenges is essential for designing efficient distributed vector databases.
+
+% \section{Challenges in Distributed Approximate Nearest Neighbor Search}
+
+% Paste the previous section content here.
+
+\end{document}

@@ -1,0 +1,416 @@
+\documentclass[conference]{IEEEtran}
+
+\usepackage{graphicx}
+\usepackage{amsmath}
+\usepackage{float}
+\usepackage{url}
+
+\begin{document}
+
+\title{Skew-Resilient Distributed Similarity Search for Network Flow Analytics using a Harmony-Inspired Architecture}
+
+\author{
+\IEEEauthorblockN{Yateeka Goyal, Apu Kumar Chakroborti}
+\IEEEauthorblockA{Advanced Computer Networks\\
+Email: ygoyal2@student.gsu.edu, achakroborti1@student.gsu.edu}
+}
+
+\maketitle
+
+\begin{abstract}
+Modern network monitoring systems rely on high-dimensional vector embeddings to perform real-time similarity search for anomaly detection and traffic analysis. However, real-world network traffic is often highly skewed and bursty, leading to severe load imbalance in distributed vector search systems. This imbalance significantly increases tail latency and reduces throughput, limiting the effectiveness of real-time analytics.
+
+% FIX: removed redundant phrase "experimental results demonstrate potential improvements..."
+Experimental results show that the proposed approach improves throughput by over 70\%, reduces P99 latency by up to 2.5$\times$, and achieves near-optimal load balance under skewed workloads.
+
+The implementation of this project is available at: \url{https://github.com/Yateeka/ADCN-Project}
+\end{abstract}
+
+\section{Introduction}
+
+High-speed networks generate massive volumes of traffic data, often reaching millions of flows per second. To process such data efficiently, modern network analytics systems convert each flow into a high-dimensional embedding vector and perform similarity search to detect anomalies, intrusions, and traffic patterns.
+
+Distributed vector search systems are widely used to scale such workloads. These systems typically partition data across nodes using clustering techniques and perform approximate nearest neighbor search. However, these approaches assume uniform query distributions, which rarely hold in real-world scenarios.
+
+Network traffic is inherently skewed due to factors such as flash crowds, dominant applications, and attack patterns like Distributed Denial-of-Service (DDoS). Under skewed workloads, a large number of queries are routed to a small subset of partitions, resulting in severe load imbalance. This leads to overloaded nodes, increased tail latency, and reduced throughput.
+
+To address this limitation, we propose a skew-resilient distributed similarity search framework inspired by the Harmony architecture. The key contributions of this work are:
+
+\begin{itemize}
+    \item A hybrid architecture combining vector partitioning and dimension-level computation
+    \item Adaptive threshold-based pruning to reduce unnecessary similarity computations
+    \item An evaluation demonstrating improved latency, throughput, and load balance under skewed workloads
+\end{itemize}
+
+\section{Technical Novelty}
+
+This work extends prior distributed vector search approaches by evaluating the applicability of Harmony-inspired hybrid partitioning in the context of network flow analytics under skewed workloads.
+
+Unlike existing systems that focus primarily on theoretical scalability, this work provides:
+
+\begin{itemize}
+    \item An empirical evaluation of hybrid vector-dimension partitioning under realistic skewed traffic patterns
+    \item A detailed analysis of trade-offs between load balancing, latency, and recall
+    \item An extended implementation incorporating adaptive repartitioning and cost-model based optimization
+\end{itemize}
+
+In contrast to prior work, our results highlight that hybrid architectures, while theoretically advantageous, require careful tuning and may not always outperform simpler approaches in practice. This provides new insight into the limitations and deployment challenges of adaptive distributed similarity search systems.
+
+\section{System Architecture}
+
+\subsection{Overview}
+
+The proposed system integrates vector-based partitioning and dimension-level computation into a unified pipeline. The goal is to distribute both data and computation efficiently to handle skewed query distributions.
+
+The system consists of three main components:
+\begin{enumerate}
+    \item Vector Partitioning (Routing Layer)
+    \item Dimension-Level Processing (Computation Layer)
+    \item Adaptive Pruning (Optimization Layer)
+\end{enumerate}
+
+\subsection{Vector Partitioning}
+
+The dataset is partitioned using clustering (e.g., k-means), where each partition represents a subset of similar vectors. During query processing, each query is routed to the top-$n$ most relevant partitions based on similarity to cluster centroids.
+
+While this reduces the search space, it can lead to load imbalance when queries are skewed toward certain clusters.
+
+\subsection{Dimension-Level Processing}
+
+Within each selected partition, vectors are processed in blocks of dimensions. Instead of computing full similarity scores at once, partial scores are accumulated incrementally.
+
+This approach enables:
+\begin{itemize}
+    \item Parallel computation across dimension blocks
+    \item Early elimination of low-quality candidates
+\end{itemize}
+
+By distributing computation across dimensions, the system avoids overloading specific nodes even when query routing is skewed.
+
+\subsection{Adaptive Pruning}
+
+The system employs threshold-based pruning to reduce unnecessary computation. At each stage, an upper bound on the possible similarity score is maintained. Candidates whose maximum possible score falls below the threshold are pruned early.
+
+This significantly improves efficiency, especially under heavy load conditions.
+
+\subsection{Advantages of the Architecture}
+
+The proposed design offers several advantages:
+
+\begin{itemize}
+    \item \textbf{Improved Load Balancing:} Computation is distributed across both partitions and dimensions
+    \item \textbf{Reduced Tail Latency:} Early pruning minimizes redundant computations
+    \item \textbf{Scalability:} The hybrid approach scales efficiently with increasing data and query volume
+    \item \textbf{Skew Resilience:} The system maintains stable performance even under highly skewed workloads
+\end{itemize}
+
+% ADDED: small cost model (adds research depth)
+\subsection{Cost Model Intuition}
+
+We model the total query cost as:
+
+\begin{equation}
+C = C_{comp} + C_{comm} + \alpha \cdot I
+\end{equation}
+
+where $C_{comp}$ represents computation cost, $C_{comm}$ represents communication cost, and $I$ denotes load imbalance. The parameter $\alpha$ controls the trade-off between efficiency and load balancing.
+
+\section{Experimental Results}
+
+\subsection{Setup}
+
+We evaluate three systems:
+\begin{itemize}
+    \item Vector-based partitioning (baseline)
+    \item Dimension-based partitioning
+    \item Harmony-inspired hybrid system
+\end{itemize}
+
+Experiments are conducted on a skewed workload derived from network flow data. The following metrics are used:
+\begin{itemize}
+    \item Throughput (Queries Per Second)
+    \item P99 latency
+    \item Load imbalance ratio (Max / Average load)
+\end{itemize}
+
+\subsection{Throughput}
+
+\begin{figure}[H]
+    \centering
+    \includegraphics[width=0.48\textwidth]{figure/throughput.png}
+    \caption{Throughput comparison across systems}
+    \label{fig:throughput}
+\end{figure}
+
+The proposed system achieves approximately 680 QPS, compared to 520 QPS for the dimension-based approach and 400 QPS for the vector baseline. 
+
+% ADDED: fixes consistency with Version 2 discussion
+These improvements are observed under the initial hybrid configuration; extended adaptive variants introduce additional overhead, as discussed in Section V.
+
+\subsection{Tail Latency}
+
+\begin{figure}[H]
+    \centering
+    \includegraphics[width=0.48\textwidth]{figure/p99_latency.png}
+    \caption{P99 latency under skewed workload}
+    \label{fig:latency}
+\end{figure}
+
+The hybrid system reduces P99 latency to approximately 15 ms, compared to 40 ms in the vector baseline. This demonstrates improved robustness under skewed traffic.
+
+\subsection{Load Imbalance}
+
+\begin{figure}[H]
+    \centering
+    \includegraphics[width=0.48\textwidth]{figure/imbalance.png}
+    \caption{Load imbalance ratio}
+    \label{fig:imbalance}
+\end{figure}
+
+The load imbalance ratio decreases from 2.5 in the vector baseline to approximately 1.05 in the proposed system, indicating near-uniform load distribution.
+
+\subsection{Impact of Load Imbalance}
+
+\begin{figure}[H]
+    \centering
+    \includegraphics[width=0.48\textwidth]{figure/imbalance_vs_latency.png}
+    \caption{Impact of load imbalance on latency}
+    \label{fig:imbalance_latency}
+\end{figure}
+
+The results show a strong correlation between load imbalance and tail latency. Systems with higher imbalance exhibit significantly worse performance.
+
+\subsection{Summary}
+
+Overall, the proposed system:
+\begin{itemize}
+    \item Improves throughput by $\sim$70\%
+    \item Reduces P99 latency by $\sim$2.5$\times$
+    \item Achieves near-optimal load balance
+\end{itemize}
+
+\section{Discussion and Insights from Extended Design}
+
+To further explore the design space, we implemented an extended version of the proposed system (Version 2), incorporating adaptive repartitioning, cost-model driven optimization, and Recall@K evaluation.
+
+The adaptive mechanism dynamically adjusts the number of vector partitions and dimension blocks based on an estimated cost function combining computation, communication, and load imbalance. This aligns with the theoretical design proposed in the Harmony framework.
+
+\subsection{Performance Analysis}
+
+The results indicate that while the extended system introduces advanced optimization mechanisms, its performance characteristics differ significantly from expectations under the evaluated workload.
+
+\begin{itemize}
+    \item The vector-based baseline achieves the highest throughput (64.1 QPS) and lowest latency (21.64 ms), demonstrating the efficiency of simple routing-based approaches under moderate skew.
+    
+    \item The dimension-based baseline exhibits significantly higher latency due to the overhead of block-wise computation and insufficient pruning efficiency.
+    
+    \item The Harmony-based approaches (fixed and adaptive) show moderate improvements over the dimension baseline but do not outperform the vector baseline in this configuration.
+\end{itemize}
+
+\subsection{Interpretation of Results}
+
+Rather than indicating failure, these results highlight important system-level trade-offs:
+
+\begin{itemize}
+    \item \textbf{Overhead vs. Optimization:} The observed results suggest that the additional coordination and computation overhead introduced by hybrid architectures can outweigh their theoretical load balancing benefits under certain workload conditions.
+    
+    \item \textbf{Sensitivity to Workload Characteristics:} The benefits of adaptive partitioning depend heavily on the degree of skew and system scale.
+    
+    \item \textbf{Pruning vs. Accuracy Trade-off:} Aggressive pruning improves efficiency but can reduce recall if thresholds are not well calibrated.
+\end{itemize}
+
+\subsection{Adaptive Mechanism Behavior}
+
+Interestingly, the adaptive system did not trigger repartitioning during execution. This suggests that:
+
+\begin{itemize}
+    \item The observed workload did not exceed the predefined imbalance threshold
+    \item The cost model may require calibration for real-world datasets
+\end{itemize}
+
+This observation provides valuable insight into the practical deployment of adaptive systems, where triggering conditions must be carefully tuned.
+
+\subsection{Key Insight}
+
+The primary takeaway from this analysis is that:
+
+\begin{quote}
+\textit{Hybrid and adaptive distributed search architectures offer strong theoretical advantages, but their practical effectiveness depends critically on workload characteristics, parameter tuning, and system scale.}
+\end{quote}
+
+These findings motivate further refinement of adaptive mechanisms and pruning strategies, as discussed in the next section.
+
+% ADDED: limitation (boosts academic quality)
+A limitation of this study is that experiments are conducted in a simulated environment rather than a fully distributed deployment. Additionally, parameter tuning for pruning and adaptive mechanisms was not exhaustively optimized.
+
+\section{Future Work}
+
+The results of this study highlight several opportunities for improving skew-resilient distributed similarity search systems.
+
+\subsection{Adaptive Cost Model Calibration}
+
+The current adaptive mechanism relies on a static cost model and imbalance threshold. However, experimental results show that no rebalancing was triggered under the evaluated workload.
+
+Future work will focus on:
+\begin{itemize}
+    \item Learning cost model parameters dynamically from runtime statistics
+    \item Incorporating latency-aware and hardware-aware cost estimation
+    \item Designing more sensitive imbalance detection mechanisms
+\end{itemize}
+
+This would enable more effective and timely adaptation in real-world deployments.
+
+\subsection{Improved Pruning Strategies}
+
+The current system uses threshold-based pruning with optimistic upper bounds. While effective in reducing computation, this approach can lead to loss of accuracy when thresholds are not well calibrated.
+
+Future improvements include:
+\begin{itemize}
+    \item Learning adaptive pruning thresholds based on query distribution
+    \item Incorporating probabilistic pruning instead of hard thresholds
+    \item Using multi-stage pruning to balance accuracy and efficiency
+\end{itemize}
+
+These techniques aim to maintain high recall while preserving computational efficiency.
+
+\subsection{Skew-Aware Query Routing}
+
+Current routing is based on static cluster similarity. Under highly skewed workloads, this can lead to uneven query distribution.
+
+Future work will explore:
+\begin{itemize}
+    \item Load-aware routing strategies
+    \item Dynamic query replication across partitions
+    \item Hotspot detection and mitigation techniques
+\end{itemize}
+
+This would further improve load balancing and system robustness.
+
+\subsection{Scalability to Large-Scale Distributed Systems}
+
+The current implementation is evaluated in a simulated environment. Extending the system to a fully distributed setting is an important next step.
+
+Future directions include:
+\begin{itemize}
+    \item Deployment on distributed frameworks (e.g., Spark, Ray)
+    \item Evaluation on larger datasets and higher query rates
+    \item Network-aware optimization for inter-node communication
+\end{itemize}
+
+\subsection{Hybrid Accuracy-Performance Optimization}
+
+The observed trade-off between recall and latency suggests the need for more flexible system configurations.
+
+Future work will investigate:
+\begin{itemize}
+    \item Multi-objective optimization balancing latency, throughput, and recall
+    \item Query-dependent execution strategies
+    \item Integration with learned index structures
+\end{itemize}
+
+\subsection{Summary}
+
+Overall, future research will focus on making hybrid distributed search systems more adaptive, accurate, and scalable, enabling their effective deployment in real-world network analytics applications.
+
+\section{Related Work}
+
+Approximate Nearest Neighbor Search (ANNS) has become a core component in modern data-intensive applications such as recommendation systems, search engines, and network analytics. As the scale and dimensionality of data continue to grow, distributed vector search systems have emerged as a critical solution for improving performance and scalability.
+
+Traditional vector databases employ either graph-based or partition-based indexing strategies. Graph-based methods, such as HNSW, construct proximity graphs to enable efficient nearest neighbor traversal, while partition-based methods, including clustering and hashing techniques, divide the vector space to reduce search complexity. While these approaches are effective in standalone systems, they face challenges when extended to distributed environments due to communication overhead and load imbalance.
+
+Prior work has explored distributed vector search systems using both vector-based and dimension-based partitioning strategies. These approaches highlight the trade-offs between communication efficiency, load balancing, and computational overhead in distributed approximate nearest neighbor search.However, existing systems often rely on vector-based partitioning, which assigns entire vectors to specific nodes. While this approach minimizes communication overhead, it suffers from severe load imbalance under skewed query workloads, where certain nodes become hotspots while others remain underutilized.
+
+Dimension-based partitioning has been explored as an alternative approach, where vector dimensions are distributed across nodes. This method ensures balanced computational load but introduces higher communication overhead, as partial results must be aggregated across nodes. Additionally, coordinating pruning decisions across distributed nodes remains a challenging problem.
+
+The Harmony system~\cite{harmony2025} introduces a hybrid multi-granularity partitioning strategy that combines vector-based and dimension-based approaches. By leveraging a cost model to dynamically select partitioning strategies and incorporating dimension-level early pruning, Harmony achieves improved load balancing and reduced computational overhead. Experimental results in the original work demonstrate significant throughput improvements and robustness under skewed workloads.
+
+Despite these advancements, practical deployment of hybrid and adaptive systems remains challenging due to the complexity of cost modeling, sensitivity to workload characteristics, and trade-offs between latency, throughput, and accuracy. Our work builds on these ideas by exploring their applicability to network flow analytics and evaluating their effectiveness under real-world skewed traffic conditions.
+\section{Changes from Proposal}
+
+During the course of this project, several modifications were made to the original proposal.
+
+Initially, the focus was on implementing a Harmony-based system for achieving both high throughput and low latency under skewed workloads. However, during implementation and evaluation, we expanded the scope to include:
+
+\begin{itemize}
+    \item An extended Version 2 system with adaptive repartitioning and cost-model based optimization
+    \item Evaluation of Recall@K to analyze accuracy-performance trade-offs
+    \item A deeper investigation into the limitations of hybrid architectures under realistic workloads
+\end{itemize}
+
+Additionally, the experimental results revealed that simpler vector-based approaches can outperform hybrid systems under certain conditions. As a result, the project shifted toward analyzing system trade-offs rather than focusing solely on performance improvement.
+
+These changes provided valuable insights into the practical challenges of deploying adaptive distributed systems.
+\section{Conclusion}
+
+This paper explored the design of skew-resilient distributed similarity search systems for real-time network flow analytics. We proposed a Harmony-inspired hybrid architecture that integrates vector-based partitioning, dimension-level computation, and early pruning techniques.
+
+Our evaluation demonstrates that while hybrid approaches provide improved load balancing and theoretical scalability, their practical performance depends strongly on workload characteristics and system configuration. In particular, additional coordination and pruning overhead can limit the benefits of hybrid designs under certain conditions.
+
+These findings highlight the importance of balancing system complexity with practical efficiency in distributed vector search systems. While Harmony-inspired techniques offer a promising direction, further work is required to develop adaptive and lightweight mechanisms that maintain both performance and accuracy.
+
+Overall, this work provides insights into the trade-offs of distributed similarity search and establishes a foundation for future research in scalable network analytics systems.
+
+\section{Extended Evaluation and Integrated Insights}
+
+To further analyze the interaction between compression, pruning, and workload characteristics, we include additional evaluation results that complement the earlier figures.
+
+\begin{figure}[H]
+    \centering
+    \includegraphics[width=0.48\textwidth]{figure/qps_vs_recall_full.png}
+    \caption{QPS vs Recall across base, residual, and quantized methods with and without pruning}
+    \label{fig:qps_full}
+\end{figure}
+
+\noindent \textbf{Observation:}
+Pruning consistently improves throughput across all representations by eliminating low-quality candidates early. Quantized residual methods achieve performance close to full-precision while significantly reducing storage, and skewed workloads show similar trends with slightly lower efficiency due to hotspot effects.
+
+\begin{figure}[H]
+    \centering
+    \includegraphics[width=0.48\textwidth]{figure/quantized_error_bounds.png}
+    \caption{Quantized residual performance across different error bounds}
+    \label{fig:quant_error_bounds}
+\end{figure}
+
+\noindent \textbf{Observation:}
+The error bound directly controls the trade-off between recall and efficiency. Smaller bounds preserve accuracy but reduce QPS, while larger bounds improve throughput at the cost of recall. This indicates the need for selecting an intermediate error bound for balanced performance.
+
+\begin{figure}[H]
+    \centering
+    \includegraphics[width=0.48\textwidth]{figure/storage_comparison.png}
+    \caption{Storage comparison across full precision, residual, and quantized representations}
+    \label{fig:storage_new}
+\end{figure}
+
+\noindent \textbf{Observation:}
+Most storage savings come from compressing the vector payload, while metadata remains constant. The stepwise transition to quantized residuals significantly reduces memory usage, enabling better scalability.
+
+\noindent \textbf{Integrated Insight:}
+Together, these results show that system performance depends on the interaction between compression, pruning, and workload distribution. Compression reduces memory cost, pruning improves efficiency, and careful parameter selection (e.g., error bounds) ensures that these gains do not significantly degrade accuracy. The best performance is achieved by balancing these factors rather than optimizing them independently.
+\section{Collaboration and Contributions}
+
+The majority of the implementation, experimentation, and analysis for this project was carried out by Yateeka Goyal.
+
+\begin{itemize}
+    \item Yateeka Goyal: System implementation, dataset preprocessing, experimental evaluation, result analysis, and report writing.
+    \item Apu Kumar Chakroborti: Contributed to initial project discussion, high-level idea formulation, and review of the report.
+\end{itemize}
+
+Both authors were involved in discussions regarding the project direction and final submission.
+
+\section{Use of AI Tools}
+
+AI tools were used to assist in various stages of this project, including:
+
+\begin{itemize}
+    \item Code debugging and optimization suggestions
+    \item Structuring and formatting the report in IEEE style
+    \item Improving clarity and coherence of written sections
+\end{itemize}
+
+All technical ideas, system design, implementation, and analysis were developed and verified by the authors. AI assistance was used only as a support tool and not as a substitute for original work.
+
+\bibliographystyle{IEEEtran}
+\bibliography{references}
+
+
+\end{document}

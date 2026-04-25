@@ -5,7 +5,7 @@ set -euo pipefail
 # (balanced + skew) using the already selected best partition plan and a list
 # of nprobe values. Runs both pruning_off and pruning_on by default.
 
-DATASET_DIR="${DATASET_DIR:-/home/achakroborti1/ann-benchmark/forked_RaBitQ/RaBitQ/data/cifar60k}"
+DATASET_DIR="${DATASET_DIR:-/home/achakroborti1/ann-benchmark/harmony/data/cifar60k}"
 DATASET_NAME="${DATASET_NAME:-$(basename "${DATASET_DIR}")}"
 BALANCED_QUERY_DIR="${BALANCED_QUERY_DIR:-outputs/workflow/final_queries/balanced}"
 SKEW_QUERY_DIR="${SKEW_QUERY_DIR:-outputs/workflow/final_queries/skew}"

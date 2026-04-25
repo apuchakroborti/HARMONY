@@ -4,7 +4,7 @@ set -euo pipefail
 # Select best partition plan using BOTH balanced and skew workloads
 # by minimizing combined total_cost.
 
-DATASET_DIR="${DATASET_DIR:-/home/achakroborti1/ann-benchmark/forked_RaBitQ/RaBitQ/data/cifar60k}"
+DATASET_DIR="${DATASET_DIR:-/home/achakroborti1/ann-benchmark/harmony/data/cifar60k}"
 BALANCED_QUERY_DIR="${BALANCED_QUERY_DIR:-outputs/workflow/query_generation/balanced}"
 SKEW_QUERY_DIR="${SKEW_QUERY_DIR:-outputs/workflow/query_generation/skew}"
 OUTPUT_ROOT="${OUTPUT_ROOT:-outputs/workflow/partition_selection}"

@@ -4,7 +4,7 @@ set -euo pipefail
 # Balanced time-accuracy benchmark:
 # Same query set + same plan, sweep nprobe, record QPS/Recall.
 
-DATASET_DIR="${DATASET_DIR:-/home/achakroborti1/ann-benchmark/forked_RaBitQ/RaBitQ/data/cifar60k}"
+DATASET_DIR="${DATASET_DIR:-/home/achakroborti1/ann-benchmark/harmony/data/cifar60k}"
 DATASET_NAME="${DATASET_NAME:-cifar60k}"
 OUTPUT_ROOT="${OUTPUT_ROOT:-outputs/qps_recall_balanced}"
 BALANCED_DIR="${BALANCED_DIR:-${OUTPUT_ROOT}/balanced}"

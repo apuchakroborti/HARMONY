@@ -1,0 +1,203 @@
+\subsection{Query Load Distribution}
+
+After the cost model determines the optimal partition plan $\pi$, Harmony performs
+query load distribution to ensure that queries are processed efficiently across the
+distributed cluster. The partition plan defines two sets of partitions:
+
+\begin{equation}
+\mathcal{B}_{dim}(\pi) = \{D_1, D_2, D_3\}, \qquad
+\mathcal{B}_{vec}(\pi) = \{V_1, V_2\}
+\end{equation}
+
+These partitions form a grid of data blocks:
+
+\begin{equation}
+\mathcal{B}_{vec}(\pi) \times \mathcal{B}_{dim}(\pi)
+=
+\{V_1D_1, V_1D_2, V_1D_3, V_2D_1, V_2D_2, V_2D_3\}
+\end{equation}
+
+Each machine in the cluster stores exactly one block of the base vectors. For example,
+
+\begin{center}
+\begin{tabular}{c|c}
+Machine & Stored Block \\
+\hline
+$M_1$ & $V_1D_1$ \\
+$M_2$ & $V_1D_2$ \\
+$M_3$ & $V_1D_3$ \\
+$M_4$ & $V_2D_1$ \\
+$M_5$ & $V_2D_2$ \\
+$M_6$ & $V_2D_3$
+\end{tabular}
+\end{center}
+
+Once the base vectors are distributed across machines, Harmony proceeds to distribute
+incoming queries according to the same partition structure.
+
+\subsubsection{Step 1: Identify Cluster Centroids}
+
+When a query vector $q_i$ arrives, Harmony first identifies the closest cluster centroids
+using a client-side search step. Suppose the set of centroids is
+
+\begin{equation}
+C = \{C_1, C_2, C_3, C_4\}
+\end{equation}
+
+Each query is mapped to one or more relevant centroids.
+
+For example:
+
+\begin{center}
+\begin{tabular}{c|c}
+Query & Selected Centroids \\
+\hline
+$Q_1$ & $C_1, C_2$ \\
+$Q_2$ & $C_1, C_3$ \\
+$Q_3$ & $C_2, C_4$ \\
+$Q_4$ & $C_3, C_4$
+\end{tabular}
+\end{center}
+
+This centroid assignment determines which portion of the vector dataset should be
+searched.
+
+\subsubsection{Step 2: Map Queries to Vector Partitions}
+
+After centroid assignment, Harmony maps queries to vector partitions
+$\mathcal{B}_{vec}(\pi)$.
+
+For instance,
+
+\begin{equation}
+Q_1 \rightarrow V_1
+\end{equation}
+
+which means that query $Q_1$ should only search vectors belonging to the vector
+partition $V_1$.
+
+This step reduces unnecessary computation because queries only interact with
+relevant subsets of the base vectors.
+
+\subsubsection{Step 3: Split Queries by Dimension Partitions}
+
+Once the vector partition is identified, the query is further divided according to
+dimension partitions.
+
+If
+
+\begin{equation}
+\mathcal{B}_{dim}(\pi) = \{D_1, D_2, D_3\}
+\end{equation}
+
+then query $Q_1$ is split into three query chunks:
+
+\begin{equation}
+Q_1 \rightarrow \{Q_1D_1, Q_1D_2, Q_1D_3\}
+\end{equation}
+
+Each chunk corresponds to a subset of vector dimensions and is routed to the
+machine responsible for that block.
+
+For example:
+
+\begin{align}
+Q_1D_1 &\rightarrow M_1 \\
+Q_1D_2 &\rightarrow M_2 \\
+Q_1D_3 &\rightarrow M_3
+\end{align}
+
+Each machine computes a partial distance:
+
+\begin{equation}
+d_{D_k}(q,x) = \sum_{i \in D_k} (q_i - x_i)^2
+\end{equation}
+
+The final distance between query $q$ and vector $x$ is obtained by combining
+partial results:
+
+\begin{equation}
+d(q,x) = \sum_{k=1}^{|\mathcal{B}_{dim}|} d_{D_k}(q,x)
+\end{equation}
+
+Because the query chunks are processed on different machines simultaneously,
+distance computations are performed in parallel.
+
+\subsubsection{Advantages}
+
+The query distribution strategy offers several advantages:
+
+\begin{itemize}
+\item Balanced workload across machines.
+\item Parallel computation of distance components.
+\item Reduced query latency due to concurrent execution.
+\item Efficient utilization of cluster resources.
+\end{itemize}
+
+For example, when four queries $\{Q_1,Q_2,Q_3,Q_4\}$ are processed, all six machines
+participate in computation, ensuring no machine becomes a bottleneck.
+
+\subsubsection{Time Complexity}
+
+The time complexity of query load distribution consists of two main components.
+
+\paragraph{Centroid Assignment}
+
+Finding the nearest centroids for each query requires
+
+\begin{equation}
+O(Q \times N_C \times D^2)
+\end{equation}
+
+where
+
+\begin{itemize}
+\item $Q$ is the number of queries,
+\item $N_C$ is the number of centroids,
+\item $D$ is the vector dimensionality.
+\end{itemize}
+
+This step is common in most cluster-based ANNS systems.
+
+\paragraph{Query Distribution}
+
+After centroid assignment, queries are distributed across machines.
+
+If a query interacts with $V$ vector partitions and each partition has
+$B = |\mathcal{B}_{dim}(\pi)|$ dimension splits, then the number of
+machine interactions becomes
+
+\begin{equation}
+V \times B
+\end{equation}
+
+Although this increases communication overhead, the finer-grained
+parallelism significantly improves overall throughput.
+
+\subsubsection{Space Complexity}
+
+Harmony introduces minimal additional storage requirements:
+
+\begin{itemize}
+\item Each base vector is stored on exactly one machine.
+\item No replication of vector data is required.
+\item Query vectors are temporarily split and routed, which incurs
+negligible memory overhead compared to the base dataset.
+\end{itemize}
+
+Therefore, the overall space complexity remains approximately
+
+\begin{equation}
+O(N_{vectors} \times D)
+\end{equation}
+
+which scales efficiently with the size of the dataset.
+
+\subsubsection{Summary}
+
+Harmony distributes queries through a three-step process: centroid
+assignment, vector partition mapping, and dimension-level splitting.
+This approach enables parallel processing of queries across machines
+while maintaining balanced workloads and minimal storage overhead,
+allowing the system to achieve high throughput in distributed
+approximate nearest neighbor search.

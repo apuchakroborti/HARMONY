@@ -20,7 +20,7 @@ from harmony_pipeline.data_io import (
 from harmony_pipeline.simulator import run_plan
 
 
-DEFAULT_DATASET = Path("/home/achakroborti1/ann-benchmark/forked_RaBitQ/RaBitQ/data/cifar60k")
+DEFAULT_DATASET = Path("/home/achakroborti1/ann-benchmark/harmony/data/cifar60k")
 DEFAULT_OUT = Path("outputs/harmony")
 
 

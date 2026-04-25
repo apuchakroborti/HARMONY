@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-DATASET_DIR="${DATASET_DIR:-/home/achakroborti1/ann-benchmark/forked_RaBitQ/RaBitQ/data/cifar60k}"
+DATASET_DIR="${DATASET_DIR:-/home/achakroborti1/ann-benchmark/harmony/data/cifar60k}"
 DATASET_NAME="${DATASET_NAME:-cifar60k}"
 NUM_WORKERS="${NUM_WORKERS:-8}"
 PLANS="${PLANS:-8x1 4x2 2x4 1x8}"

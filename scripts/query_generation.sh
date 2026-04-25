@@ -5,7 +5,7 @@ set -euo pipefail
 # 1) balanced/random
 # 2) skewed
 
-DATASET_DIR="${DATASET_DIR:-/home/achakroborti1/ann-benchmark/forked_RaBitQ/RaBitQ/data/cifar60k}"
+DATASET_DIR="${DATASET_DIR:-/home/achakroborti1/ann-benchmark/harmony/data/cifar60k}"
 
 # initial
 # OUTPUT_ROOT="${OUTPUT_ROOT:-outputs/workflow/query_generation}"

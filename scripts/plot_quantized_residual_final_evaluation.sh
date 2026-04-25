@@ -3,9 +3,11 @@ set -euo pipefail
 
 # Plot final evaluation outputs for the residual-quantized pipeline.
 
-RESULTS_CSV="${RESULTS_CSV:-outputs/workflow/quantized_residual_final_evaluation/pruning_off/quantized_final_eval_results_pruning_off.csv}"
-COMPARE_RESULTS_CSV="${COMPARE_RESULTS_CSV:-outputs/workflow/quantized_residual_final_evaluation/pruning_on/quantized_final_eval_results_pruning_on.csv}"
-OUT_DIR="${OUT_DIR:-outputs/workflow/quantized_residual_final_evaluation/plots}"
+QUANTIZED_ROOT="${QUANTIZED_ROOT:-outputs/workflow/quantized_residual_final_evaluation}"
+ERROR_BOUND_TAG="${ERROR_BOUND_TAG:-eb_0p001}"
+RESULTS_CSV="${RESULTS_CSV:-${QUANTIZED_ROOT}/${ERROR_BOUND_TAG}/pruning_off/quantized_final_eval_results_pruning_off.csv}"
+COMPARE_RESULTS_CSV="${COMPARE_RESULTS_CSV:-${QUANTIZED_ROOT}/${ERROR_BOUND_TAG}/pruning_on/quantized_final_eval_results_pruning_on.csv}"
+OUT_DIR="${OUT_DIR:-${QUANTIZED_ROOT}/${ERROR_BOUND_TAG}/plots}"
 BASE_LABEL="${BASE_LABEL:-w/o pruning}"
 COMPARE_LABEL="${COMPARE_LABEL:-w/ pruning}"
 LOG_DIR="${LOG_DIR:-logs}"

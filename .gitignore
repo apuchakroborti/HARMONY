@@ -37,3 +37,5 @@ latex
 outputs
 scripts/__pycache__
 HARMONY.pdf
+data/cifar60k/cifar60k_base.fvecs
+data/**

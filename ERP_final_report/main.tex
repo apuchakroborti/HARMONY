@@ -1,0 +1,140 @@
+\documentclass[11pt]{article}
+\usepackage{geometry}
+\usepackage{graphicx}
+\usepackage{authblk}
+\geometry{margin=1in}
+
+\title{Exploratory Research Project Proposal\\
+Using Harmony for Skew-Resilient Network Flow Analytics}
+
+\author[1]{Yateeka Goyal}
+\author[1]{Apu Kumar Chakroborti}
+
+\affil[1]{Advanced Computer Networks}
+
+\date{}
+
+\begin{document}
+
+\maketitle
+
+\section{Project Topic}
+
+This project investigates the following research question:
+
+\textbf{How can distributed vector search systems be adapted to maintain low latency and load balance under skewed and bursty network traffic conditions?}
+
+Specifically, we propose adapting the Harmony distributed vector search architecture to real-time network flow analytics systems.
+
+Modern network monitoring platforms use high-dimensional flow embeddings for intrusion detection, anomaly detection, and traffic classification. These systems must perform similarity search in real time across distributed infrastructures. However, skewed traffic patterns create severe load imbalance in traditional distributed vector databases.
+
+This project focuses on designing and evaluating a skew-resilient similarity search framework for network analytics.
+
+\section{Motivation}
+
+High-speed networks generate millions of flows per second. Machine learning models transform each flow into a high-dimensional embedding vector. Similarity search is then used to detect malicious behavior, anomalies, or policy violations.
+
+Real-world network traffic is rarely uniform. It is often:
+
+\begin{itemize}
+    \item Bursty (e.g., flash crowds)
+    \item Highly skewed (e.g., dominant services)
+    \item Pattern-heavy during attacks (e.g., DDoS events)
+\end{itemize}
+
+Traditional distributed vector systems partition data based solely on vector clusters. When many incoming flows map to the same cluster, a single node becomes overloaded while others remain underutilized. This leads to:
+
+\begin{itemize}
+    \item Increased tail latency
+    \item Delayed detection decisions
+    \item Reduced system stability
+\end{itemize}
+
+Maintaining stable and low-latency performance under skew is critical for real-time security monitoring.
+
+\section{Related Work}
+
+Existing distributed vector similarity search systems (e.g., FAISS-based sharding approaches and cluster-partitioned ANN systems) distribute embeddings across nodes using clustering techniques.
+
+Most assume relatively uniform query distributions and do not explicitly address skew-induced load imbalance.
+
+Harmony introduces:
+
+\begin{itemize}
+    \item Hybrid partitioning (vector-based + dimension-based)
+    \item Load-aware adaptive repartitioning
+    \item Early pruning of partial distance computations
+\end{itemize}
+
+This project explores adapting these ideas to network flow analytics.
+
+\section{Proposed Solution}
+
+\subsection*{1. Hybrid Partitioning}
+
+We combine:
+
+\begin{itemize}
+    \item Cluster-based partitioning
+    \item Dimension-level distribution of similarity computation
+\end{itemize}
+
+This ensures multiple nodes participate even during cluster-heavy bursts.
+
+\subsection*{2. Load-Aware Adaptation}
+
+We monitor:
+
+\begin{itemize}
+    \item CPU utilization
+    \item Query queue length
+    \item Per-cluster traffic skew
+\end{itemize}
+
+Partitioning dynamically adjusts under skew.
+
+\subsection*{3. Early Distance Pruning}
+
+Distance computation stops early when flows are clearly dissimilar, reducing unnecessary computation during spikes.
+
+\section{System Flowchart}
+
+\begin{figure}[h]
+    \centering
+    \includegraphics[width=0.9\linewidth]{figure/Screenshot 2026-02-17 at 10.36.14 AM.png} % Replace with your actual file name
+    \caption{Proposed Harmony-based Network Flow Analytics Pipeline}
+    \label{fig:flowchart}
+\end{figure}
+
+\section{Expected Results and Evaluation Plan}
+
+We expect:
+
+\begin{itemize}
+    \item Reduced 95th/99th percentile latency under skew
+    \item Improved load balance across nodes
+    \item Stable throughput during burst traffic
+\end{itemize}
+
+Evaluation metrics:
+
+\begin{itemize}
+    \item Tail latency
+    \item Throughput (queries per second)
+    \item Load imbalance ratio
+\end{itemize}
+
+Comparisons:
+
+\begin{itemize}
+    \item Baseline cluster-only partitioning
+    \item Hybrid partitioning without adaptation
+    \item Full adaptive Harmony-inspired system
+\end{itemize}
+
+\section{Conclusion}
+
+This project investigates skew-resilient distributed similarity search for real-time network monitoring by adapting Harmony’s hybrid and adaptive techniques.
+
+
+\end{document}

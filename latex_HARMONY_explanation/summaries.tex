@@ -1,0 +1,246 @@
+\section{Introduction}
+
+Approximate Nearest Neighbor Search (ANNS) plays a crucial role in modern applications such as recommendation systems, semantic search, image retrieval, and scientific data analysis. As datasets grow to billions of high-dimensional vectors, single-machine solutions become insufficient. Distributed vector databases provide a scalable approach to process these large datasets by distributing storage and computation across multiple machines.
+
+However, scaling ANNS in distributed environments introduces new challenges. Unlike traditional databases, vector search requires intensive distance computations and efficient candidate pruning. Systems must carefully balance data partitioning, query routing, and pruning efficiency to maintain high throughput and low latency.
+
+\section{Background and Related Work}
+
+\subsection{Vector Database Systems}
+
+Vector databases are designed to store and search high-dimensional embeddings efficiently. Popular systems include FAISS, ScaNN, and HNSW-based search engines. These systems often rely on indexing structures such as inverted files, graph-based indexes, or quantization techniques.
+
+For example, FAISS uses Product Quantization (PQ) to compress vectors and accelerate similarity search. Graph-based methods like HNSW achieve high recall by navigating proximity graphs.
+
+However, these systems typically operate on a single machine or require simple sharding strategies that do not fully exploit distributed environments.
+
+\subsection{Distributed Solutions in Data Management}
+
+Traditional distributed databases such as Bigtable and Cassandra use partitioning and replication to scale horizontally. Similar strategies have been applied to vector databases by randomly sharding vectors across machines.
+
+Example:
+\begin{equation}
+X = \{x_1, x_2, ..., x_N\}
+\end{equation}
+
+Random sharding distributes vectors across machines:
+
+\begin{equation}
+M_1: \{x_1,...,x_{N/k}\}, \quad
+M_2: \{x_{N/k+1},...\}
+\end{equation}
+
+While this approach scales storage, it introduces high communication overhead because queries must often be broadcast to multiple machines.
+
+\section{Motivation}
+
+Distributed vector databases face several performance limitations that motivate the design of HARMONY.
+
+\subsection{Revisiting Search and Cost Distribution}
+
+In distributed systems, query processing cost is distributed across machines. However, uneven workloads and communication overhead can significantly reduce system throughput.
+
+\subsection{Motivation 1: Dimension-Level Pruning}
+
+Distance computation between vectors is typically calculated as:
+
+\begin{equation}
+d(q,x) = \sum_{i=1}^{D}(q_i - x_i)^2
+\end{equation}
+
+If vectors are split across dimensions, partial distances can be computed independently.
+
+Example:
+
+\begin{align}
+Node_1 &: \sum_{i=1}^{256}(q_i-x_i)^2 \\
+Node_2 &: \sum_{i=257}^{512}(q_i-x_i)^2
+\end{align}
+
+Early pruning becomes possible if partial distances exceed a threshold.
+
+\subsection{Motivation 2: Cost Breakdown and Skewed Load}
+
+In practice, query workloads are often skewed.
+
+Example distribution:
+
+\begin{center}
+\begin{tabular}{c|c}
+Machine & Query Load \\
+\hline
+$M_1$ & 60\% \\
+$M_2$ & 25\% \\
+$M_3$ & 10\% \\
+$M_4$ & 5\%
+\end{tabular}
+\end{center}
+
+This imbalance creates bottlenecks, limiting system throughput.
+
+\subsection{Cost Breakdown}
+
+The total query cost can be decomposed as:
+
+\begin{equation}
+C_{query} = C_{routing} + C_{compute} + C_{communication}
+\end{equation}
+
+\subsection{Stability}
+
+A distributed system must maintain stable throughput even when workloads are uneven.
+
+\section{Challenges}
+\input{challenges}
+\subsection{Challenge 1: Combining Partitioning Strategies}
+
+Vector-based partitioning reduces communication by colocating vectors, while dimension-based partitioning distributes computation.
+
+Example layout:
+
+\begin{center}
+\begin{tabular}{c|c}
+Machine & Stored Data \\
+\hline
+$M_1$ & $V_1D_1$ \\
+$M_2$ & $V_1D_2$ \\
+$M_3$ & $V_1D_3$ \\
+$M_4$ & $V_2D_1$ \\
+$M_5$ & $V_2D_2$ \\
+$M_6$ & $V_2D_3$
+\end{tabular}
+\end{center}
+
+Balancing these two strategies is difficult because they affect communication and computation differently.
+
+\subsection{Challenge 2: Efficient Query Distribution}
+
+Efficient query routing is required to avoid machine hotspots.
+
+Example:
+
+\begin{equation}
+q \rightarrow \{M_1, M_2, M_3\}
+\end{equation}
+
+instead of broadcasting to all machines.
+
+\subsection{Challenge 3: Effective Pruning}
+
+Distributed pruning requires synchronization across machines.
+
+Example pruning rates:
+
+\begin{center}
+\begin{tabular}{c|c}
+Node & Pruning Rate \\
+\hline
+Node1 & 10\% \\
+Node2 & 20\% \\
+Node3 & 30\% \\
+Node4 & 40\%
+\end{tabular}
+\end{center}
+
+Effective pruning becomes:
+
+\begin{equation}
+\min(10,20,30,40) = 10\%
+\end{equation}
+
+\section{System Design}
+
+\subsection{Overview}
+
+HARMONY addresses the above challenges through three key components:
+
+\begin{itemize}
+\item Adaptive partitioning
+\item Load-aware query routing
+\item Multi-machine pruning pipelines
+\end{itemize}
+
+\subsection{Two Key Modules}
+
+\begin{itemize}
+\item Fine-grained query planner
+\item Flexible pipelined execution engine
+\end{itemize}
+
+\section{Query Process}
+
+\subsection{Load-Aware Query Plan}
+
+Queries are mapped to vector partitions based on centroid assignments.
+
+\subsection{Query Load Distribution}
+
+Steps include:
+
+\begin{enumerate}
+\item Identify cluster centroids
+\item Map queries to vector partitions
+\item Combine dimension splits and assign machines
+\end{enumerate}
+
+\section{Cost Model}
+
+\subsection{Query Cost}
+
+\begin{equation}
+C_{query} = C_{routing} + \sum_{i} C_{local}(M_i)
+\end{equation}
+
+\subsection{Imbalance Factor}
+
+\begin{equation}
+\alpha = \frac{\max_i L_i}{r/N}
+\end{equation}
+
+\subsection{Overall Cost Function}
+
+\begin{equation}
+C_{system} = \alpha \cdot E[C_{query}]
+\end{equation}
+
+\section{Flexible Pipelined Execution Engine}
+
+HARMONY uses pipelined processing:
+
+\begin{itemize}
+\item Prewarm stage
+\item Vector pipeline
+\item Dimension pipeline
+\end{itemize}
+
+\section{Evaluation}
+
+\subsection{Experiment Setup}
+
+Experiments evaluate throughput, recall, and scalability.
+
+\subsection{Overall Performance}
+
+HARMONY achieves higher QPS while maintaining high recall.
+
+\subsection{Skewed Workloads}
+
+Under skewed query distributions, load-aware routing improves system stability.
+
+\subsection{Pruning Ratio}
+
+Dimension-level pruning significantly reduces candidate vectors.
+
+\section{Additional Discussion}
+
+\subsection{Impact of Dataset Size}
+
+Larger datasets increase communication overhead, making efficient partitioning more critical.
+
+\subsection{Scalability}
+
+HARMONY scales nearly linearly with additional machines.
+
+\section{Conclusion}
+
+HARMONY addresses key challenges in distributed vector databases by combining adaptive partitioning, load-aware query routing, and distributed pruning techniques. The system demonstrates improved scalability, balanced workloads, and high-throughput approximate nearest neighbor search across large distributed environments.

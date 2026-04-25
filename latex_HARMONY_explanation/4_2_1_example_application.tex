@@ -1,0 +1,393 @@
+\subsection{Example Application of Harmony Partitioning and Query Distribution}
+
+Figure~4 illustrates how Harmony applies the proposed cost model to dynamically adjust the partitioning strategy and distribute query workloads efficiently across machines.
+
+\subsubsection{Initial Partition Strategy}
+
+Initially, the system uses a dimension-only partition strategy. The dataset is divided into six dimension partitions:
+
+\[
+\mathcal{B}_{dim}(\pi) = 6, \qquad \mathcal{B}_{vec}(\pi) = 1
+\]
+
+Each machine stores a subset of dimensions of the same vector group $V_1$:
+
+\begin{center}
+\begin{tabular}{c|c}
+Machine & Stored Block \\
+\hline
+$M_1$ & $V_1D_1$ \\
+$M_2$ & $V_1D_2$ \\
+$M_3$ & $V_1D_3$ \\
+$M_4$ & $V_1D_4$ \\
+$M_5$ & $V_1D_5$ \\
+$M_6$ & $V_1D_6$
+\end{tabular}
+\end{center}
+
+In this configuration, each query must communicate with all machines to compute the full distance:
+
+\[
+d(q,x)=\sum_{i=1}^{D}(q_i-x_i)^2
+\]
+
+Because the vector is split across six machines, communication overhead becomes large.
+
+The cost model estimates:
+
+\[
+c_{comp}=80\text{ ms}, \quad c_{comm}=40\text{ ms}
+\]
+
+The imbalance factor is
+
+\[
+\mathcal{I}(\pi)=0
+\]
+
+since the workload is evenly distributed.
+
+Thus the total cost becomes
+
+\[
+C(\pi,Q)=80+40+0.3 \times 0 = 120\text{ ms}
+\]
+
+Although load balance is good, communication dominates the total cost.
+
+\subsubsection{Optimized Partition Strategy}
+
+The cost model suggests reducing the number of dimension partitions and introducing vector partitions:
+
+\[
+\mathcal{B}_{dim}(\pi')=3, \qquad \mathcal{B}_{vec}(\pi')=2
+\]
+
+The dataset is now divided into two vector groups ($V_1$, $V_2$) and three dimension blocks ($D_1$, $D_2$, $D_3$).
+
+Machines store the following blocks:
+
+\begin{center}
+\begin{tabular}{c|c}
+Machine & Stored Block \\
+\hline
+$M_1$ & $V_1D_1$ \\
+$M_2$ & $V_1D_2$ \\
+$M_3$ & $V_1D_3$ \\
+$M_4$ & $V_2D_1$ \\
+$M_5$ & $V_2D_2$ \\
+$M_6$ & $V_2D_3$
+\end{tabular}
+\end{center}
+
+This hybrid partitioning significantly reduces communication.
+
+New estimated costs:
+
+\[
+c'_{comp}=80\text{ ms}, \quad c'_{comm}=20\text{ ms}
+\]
+
+The imbalance factor increases slightly:
+
+\[
+\mathcal{I}(\pi')=30
+\]
+
+Thus the total cost becomes
+
+\[
+C(\pi',Q)=80+20+0.3\times30=109\text{ ms}
+\]
+
+Since
+
+\[
+C(\pi',Q)<C(\pi,Q)
+\]
+
+the hybrid partition strategy is selected.
+
+\subsubsection{Query Load Distribution}
+
+Figure~4(b) illustrates how Harmony distributes query workloads after the partition plan is updated.
+
+First, queries are mapped to cluster centroids:
+
+\begin{center}
+\begin{tabular}{c|c}
+Query & Centroids \\
+\hline
+$Q_1$ & $C_1,C_2$ \\
+$Q_2$ & $C_1,C_3$ \\
+$Q_3$ & $C_2,C_4$ \\
+$Q_4$ & $C_3,C_4$
+\end{tabular}
+\end{center}
+
+These centroids determine which vector partitions should process the query.
+
+For example:
+
+\begin{itemize}
+\item $C_1,C_2$ correspond to vector group $V_1$
+\item $C_3,C_4$ correspond to vector group $V_2$
+\end{itemize}
+
+Thus query $Q_1$ is routed to vector partition $V_1$.
+
+\subsubsection{Query Processing Example}
+
+Consider query $Q_1$.
+
+Since $Q_1$ maps to $V_1$, it needs to compute distances across all dimension blocks of $V_1$:
+
+\[
+V_1D_1, \quad V_1D_2, \quad V_1D_3
+\]
+
+Therefore, the query is distributed to the following machines:
+
+\[
+Q_1D_1 \rightarrow M_1
+\]
+
+\[
+Q_1D_2 \rightarrow M_2
+\]
+
+\[
+Q_1D_3 \rightarrow M_3
+\]
+
+Each machine computes a partial distance:
+
+\[
+d_1=\sum_{i \in D_1}(q_i-x_i)^2
+\]
+
+\[
+d_2=\sum_{i \in D_2}(q_i-x_i)^2
+\]
+
+\[
+d_3=\sum_{i \in D_3}(q_i-x_i)^2
+\]
+
+The final distance is
+
+\[
+d(q,x)=d_1+d_2+d_3
+\]
+
+\subsubsection{Benefits of the Hybrid Partition}
+
+This design provides several advantages:
+
+\begin{itemize}
+\item Communication overhead is reduced because queries only contact relevant vector partitions.
+\item Computation remains parallel since multiple machines process different dimension blocks.
+\item Load balancing improves since queries targeting the same vector group can still utilize multiple machines.
+\end{itemize}
+
+For example, if all queries target vectors in $V_1$, machines $M_1$, $M_2$, and $M_3$ still share the computation, preventing a single-node bottleneck.
+
+\subsubsection{Summary}
+
+The example demonstrates how Harmony integrates its cost model, hybrid partitioning strategy, and query routing mechanism. By dynamically adjusting the number of vector and dimension partitions, Harmony minimizes overall system cost while maintaining balanced workloads and efficient query processing across distributed nodes.
+
+% \subsection{Example Application of the Cost Model}
+
+% Harmony uses the proposed cost model to dynamically adjust the partitioning strategy of the distributed vector database. The objective is to minimize the overall query execution cost while maintaining balanced workloads across machines.
+
+% Let the overall cost function be defined as:
+
+% \begin{equation}
+% C(\pi,Q) =
+% \sum_{q \in Q} C_q(\pi) + \alpha \cdot \mathcal{I}(\pi)
+% \end{equation}
+
+% where
+
+% \begin{itemize}
+% \item $\pi$ is the partition plan,
+% \item $Q$ is the set of query vectors,
+% \item $C_q(\pi)$ is the per-query cost under partition plan $\pi$,
+% \item $\mathcal{I}(\pi)$ is the imbalance factor,
+% \item $\alpha$ is a learned weight reflecting the importance of load imbalance.
+% \end{itemize}
+
+% The per-query cost consists of both computation and communication costs:
+
+% \begin{equation}
+% C_q(\pi) = c_{comp} + c_{comm}
+% \end{equation}
+
+% \subsection{Initial Partition Plan}
+
+% Consider the initial partition plan $\pi$ illustrated in Fig.~4(a).
+
+% In this configuration:
+
+% \begin{itemize}
+% \item Dimension partitions: $\mathcal{B}_{dim}(\pi)=6$
+% \item Vector partitions: $\mathcal{B}_{vec}(\pi)=1$
+% \end{itemize}
+
+% This means the system partitions vectors only along dimensions and stores the full vector dataset in each machine.
+
+% Assume the following costs per query:
+
+% \begin{align}
+% c_{comp} &= 80\text{ ms} \\
+% c_{comm} &= 40\text{ ms}
+% \end{align}
+
+% The imbalance factor is
+
+% \begin{equation}
+% \mathcal{I}(\pi)=0
+% \end{equation}
+
+% since the workload is evenly distributed across machines.
+
+% The learned imbalance weight from hardware profiling is
+
+% \begin{equation}
+% \alpha = 0.3
+% \end{equation}
+
+% Thus the overall cost becomes
+
+% \begin{equation}
+% C(\pi,Q) = 80 + 40 + 0.3 \times 0 = 120 \text{ ms}
+% \end{equation}
+
+% In this configuration, the communication cost dominates the total query execution time.
+
+% \subsection{Adjusted Partition Plan}
+
+% To reduce communication overhead, Harmony increases the number of vector partitions and reduces the number of dimension partitions.
+
+% The new partition plan $\pi'$ becomes
+
+% \begin{align}
+% \mathcal{B}_{vec}(\pi') &= 2 \\
+% \mathcal{B}_{dim}(\pi') &= 3
+% \end{align}
+
+% This configuration partitions the dataset into two vector groups $V_1$ and $V_2$, and three dimension groups $D_1$, $D_2$, and $D_3$.
+
+% Each machine now stores a block $(d,v)$ such as:
+
+% \begin{center}
+% \begin{tabular}{c|c}
+% Machine & Stored Block \\
+% \hline
+% $M_1$ & $V_1D_1$ \\
+% $M_2$ & $V_1D_2$ \\
+% $M_3$ & $V_1D_3$ \\
+% $M_4$ & $V_2D_1$ \\
+% $M_5$ & $V_2D_2$ \\
+% $M_6$ & $V_2D_3$
+% \end{tabular}
+% \end{center}
+
+% Under this configuration, the costs become
+
+% \begin{align}
+% c'_{comp} &= 80\text{ ms} \\
+% c'_{comm} &= 20\text{ ms}
+% \end{align}
+
+% However, the imbalance factor increases due to uneven query distributions:
+
+% \begin{equation}
+% \mathcal{I}(\pi') = 30
+% \end{equation}
+
+% The new total cost becomes
+
+% \begin{equation}
+% C(\pi',Q) = 80 + 20 + 0.3 \times 30
+% \end{equation}
+
+% \begin{equation}
+% C(\pi',Q) = 80 + 20 + 9 = 109 \text{ ms}
+% \end{equation}
+
+% Since
+
+% \begin{equation}
+% C(\pi',Q) < C(\pi,Q)
+% \end{equation}
+
+% the cost model selects $\pi'$ as the more efficient partition strategy.
+
+% \subsection{Partitioning Strategy Explanation}
+
+% Harmony’s partitioning strategy is derived from the number of machines $N$ in the cluster.
+
+% Initially, the dataset is partitioned into $N$ dimension blocks. Each machine receives a subset of dimensions proportional to its compute capacity.
+
+% For a dataset with $d$ dimensions, the number of dimensions per machine is approximately
+
+% \begin{equation}
+% \left\lceil \frac{d}{N} \right\rceil
+% \end{equation}
+
+% This corresponds to the configuration
+
+% \begin{equation}
+% \mathcal{B}_{vec}(\pi)=1
+% \end{equation}
+
+% which ensures balanced computation across machines.
+
+% Using historical query logs, Harmony estimates the expected imbalance $\mathcal{I}(\pi)$ and gradually increases the number of vector partitions:
+
+% \begin{equation}
+% \mathcal{B}_{vec}(\pi) \uparrow
+% \end{equation}
+
+% while reducing dimension partitions:
+
+% \begin{equation}
+% \mathcal{B}_{dim}(\pi) \downarrow
+% \end{equation}
+
+% The system iteratively evaluates candidate plans and selects the one minimizing
+
+% \begin{equation}
+% \pi^* = \arg\min_{\pi} C(\pi,Q)
+% \end{equation}
+
+% \subsection{Drawback of Vector-Only Partitioning}
+
+% If the system uses only vector-based partitioning, it may distribute vectors evenly based on historical query patterns.
+
+% For example, suppose
+
+% \begin{equation}
+% 20\% \text{ vectors account for } 80\% \text{ computations}
+% \end{equation}
+
+% A vector-only scheme may distribute these vectors evenly across machines.
+
+% However, if future queries change and suddenly target vectors in partition $V_1$, the workload becomes highly skewed.
+
+% In contrast, Harmony’s hybrid strategy allows dimension-level splits within each vector group.
+
+% For example, if all queries target vectors from $V_1$, computation can still be distributed across machines:
+
+% \begin{equation}
+% V_1D_1 \rightarrow M_1, \quad
+% V_1D_2 \rightarrow M_2, \quad
+% V_1D_3 \rightarrow M_3
+% \end{equation}
+
+% Thus multiple machines collaborate to process the same vector group, preventing node overload and maintaining system stability.
+
+% \subsection{Summary}
+
+% Through its cost model, Harmony dynamically balances computation cost, communication cost, and load imbalance. By integrating vector-level and dimension-level partitioning, the system achieves lower query latency and higher throughput compared with static partitioning strategies.

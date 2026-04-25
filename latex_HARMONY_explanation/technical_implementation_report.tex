@@ -1,0 +1,220 @@
+\clearpage
+\section{Technical Implementation Report}
+
+This section documents how the current single-machine Harmony prototype is implemented in code and how the reported metrics are produced. The implementation uses a client-plus-workers execution model on one machine, where each worker thread simulates one distributed machine. The main execution logic is implemented in \texttt{src/harmony\_pipeline.cpp}, while the experiment orchestration is handled by shell scripts under \texttt{scripts/}.
+
+\subsection{Execution Model and Partition Mapping}
+
+Suppose the system uses a partition plan
+\[
+\pi = (D, V),
+\]
+where $D$ is the number of dimension partitions and $V$ is the number of vector partitions. Then the total number of worker nodes is
+\[
+N = D \times V.
+\]
+
+Each worker corresponds to exactly one pair $(v,d)$, where $v \in \{0,\dots,V-1\}$ and $d \in \{0,\dots,D-1\}$. In the implementation, the worker identifier is assigned as
+\[
+\text{node\_id} = v \times D + d.
+\]
+
+Therefore, for a plan such as $D4\_V2$, the mapping is:
+\[
+M_1 \rightarrow (V_1,D_1),\;
+M_2 \rightarrow (V_1,D_2),\;
+M_3 \rightarrow (V_1,D_3),\;
+M_4 \rightarrow (V_1,D_4),
+\]
+\[
+M_5 \rightarrow (V_2,D_1),\;
+M_6 \rightarrow (V_2,D_2),\;
+M_7 \rightarrow (V_2,D_3),\;
+M_8 \rightarrow (V_2,D_4).
+\]
+
+The full vector dimension is split evenly across $D$ parts. For example, if the embedding dimension is $512$ and $D=4$, then each worker in a vector group stores a block of $128$ dimensions:
+\[
+D_1: [0,127],\quad
+D_2: [128,255],\quad
+D_3: [256,383],\quad
+D_4: [384,511].
+\]
+
+\subsection{Cluster-First Query Routing}
+
+The prototype follows a cluster-first routing policy. For each incoming query $q$, the system first computes its squared $\ell_2$ distance to all centroids:
+\[
+\text{dist}(q,c_j)=\|q-c_j\|_2^2.
+\]
+
+Then the $nprobe$ nearest centroids are selected. Let the selected centroid set be
+\[
+\mathcal{C}_{probe}(q) = \{c_{j_1}, c_{j_2}, \dots, c_{j_{nprobe}}\}.
+\]
+
+Only base vectors assigned to those selected centroids are considered as candidates for that query. After centroid selection, each chosen centroid is mapped to its vector partition $V_i$, and the query is sent only to the machines that belong to those selected vector groups. Inside a vector group, the query then traverses the dimension pipeline sequentially:
+\[
+(V_i,D_1) \rightarrow (V_i,D_2) \rightarrow \cdots \rightarrow (V_i,D_D).
+\]
+
+This means the implementation does not broadcast a query to every machine. Instead, the query is routed to the subset of machines that store the relevant selected clusters.
+
+\subsection{Pipeline Distance Computation}
+
+For each candidate vector, the final distance is accumulated incrementally across the dimension pipeline. If worker $(v,d)$ owns the dimension range $\mathcal{B}_d$, it computes the partial contribution
+\[
+\delta_d(x,q) = \sum_{k \in \mathcal{B}_d} (x_k - q_k)^2.
+\]
+
+The running partial distance after stage $t$ is
+\[
+\text{PD}_t(x,q)=\sum_{d=1}^{t}\delta_d(x,q).
+\]
+
+When the last dimension stage in the route completes, the candidate has received its full squared distance:
+\[
+\|x-q\|_2^2 = \sum_{d=1}^{D}\delta_d(x,q).
+\]
+
+Each vector partition produces local top-$K$ candidates, and the client merges the candidates from all selected vector groups, sorts them by final distance, removes duplicates, and keeps the global top-$K$ results for recall computation.
+
+\subsection{Prewarm Stage}
+
+Before pipeline pruning begins, the client computes an initial threshold for each query. The implementation uses representative real vectors rather than centroid distances for heap initialization. For each centroid, one representative vector is selected as the nearest real vector assigned to that centroid. The prewarm stage inserts distances from the query to these representative vectors, along with additional random vectors, into a size-$K$ max-heap. The heap top becomes the initial pruning threshold.
+
+This design matches the intended Harmony behavior more closely than using centroid distances directly in the heap, because centroids themselves are not guaranteed to be real searchable vectors.
+
+\subsection{Computation Cost Accounting}
+
+The implementation measures computation cost as the number of scalar distance operations carried out across all workers. If a worker processes $m$ candidate vectors and owns $|\mathcal{B}_d|$ dimensions, then its local computation cost is
+\[
+c_{comp}(d,v,q) = m \times |\mathcal{B}_d|.
+\]
+
+This quantity is accumulated in the worker every time the worker updates partial distances. The total computation cost for a query is therefore
+\[
+C^{comp}_q(\pi)=\sum_{(d,v)\in \pi} c_{comp}(d,v,q),
+\]
+and the total computation cost over the query set $Q$ is
+\[
+C^{comp}(\pi,Q)=\sum_{q\in Q} C^{comp}_q(\pi).
+\]
+
+The reported unit is not wall-clock milliseconds or seconds. It is an abstract operation-count style metric proportional to floating-point work. This makes the metric stable across runs and appropriate for relative comparison across plans.
+
+\subsection{Communication Cost Accounting}
+
+Communication cost is modeled whenever a query message carrying intermediate candidate state is forwarded from one worker to the next stage. For each forwarded candidate, the implementation accounts for $8$ bytes:
+\[
+4 \text{ bytes for candidate id} + 4 \text{ bytes for partial distance}.
+\]
+
+If a message containing $m$ surviving candidates is passed from one stage to the next, then the communication bytes added at that hop are
+\[
+c_{comm}(d,v,q) = 8m.
+\]
+
+The total communication bytes for query $q$ are summed over all hops in the route. The reported communication cost is then
+\[
+C^{comm}_q(\pi)=w_{comm} \times \text{bytes}_q,
+\]
+where $w_{comm}$ is the configured communication weight. In the current experiments, this weight is typically set to $1.0$, so the reported communication cost is numerically equal to the counted bytes.
+
+\subsection{Load Imbalance and Total Cost}
+
+For each worker node $n$, the implementation stores its accumulated computation load:
+\[
+Load(n,\pi)=\sum_{q\in Q} \sum_{(d,v)\mapsto n} c_{comp}(d,v,q).
+\]
+
+The imbalance factor is the variance of per-node computation load:
+\[
+I(\pi)=\frac{1}{N}\sum_{n=1}^{N}\left(Load(n,\pi)-\bar{L}\right)^2,
+\qquad
+\bar{L}=\frac{1}{N}\sum_{n=1}^{N} Load(n,\pi).
+\]
+
+The final plan score is computed as
+\[
+C(\pi,Q)=\sum_{q\in Q}\left(C^{comp}_q(\pi)+C^{comm}_q(\pi)\right)+\alpha I(\pi).
+\]
+
+The implementation supports both a single fixed $\alpha$ and a two-alpha workflow where balanced and skew workloads use different fixed $\alpha$ values during plan selection.
+
+\subsection{Pruning-Off and Pruning-On Execution}
+
+\paragraph{Pruning disabled.}
+When pruning is disabled, every selected candidate vector for a query traverses all dimension stages in its assigned vector partition. No candidate is removed early, so all selected candidates incur the full computation and full intermediate forwarding cost.
+
+\paragraph{Pruning enabled.}
+When pruning is enabled, each query starts with the prewarmed threshold described earlier. After a worker computes its partial distance update, the worker immediately checks each candidate:
+\[
+\text{if } \text{PD}_t(x,q) > T_q,\ \text{ prune candidate } x.
+\]
+
+Only the surviving candidates are forwarded to the next stage. As a result:
+\begin{itemize}
+\item computation cost decreases because later workers see fewer candidates,
+\item communication cost decreases because fewer candidate states are forwarded,
+\item QPS can improve, but
+\item recall may drop if some true neighbors are pruned too aggressively.
+\end{itemize}
+
+In the evaluation scripts, pruning-off and pruning-on experiments are saved separately so that the QPS--recall curves can be plotted together on the same figure for direct comparison.
+
+\subsection{Throughput and Recall Reporting}
+
+Let $|Q|$ be the number of queries and let $T_{wall}$ be the measured end-to-end wall-clock execution time of the run. The query throughput is reported as
+\[
+QPS=\frac{|Q|}{T_{wall}}.
+\]
+
+For recall, let $R_q$ be the final top-$K$ result set returned by the client for query $q$, and let $G_q$ be the ground-truth top-$K$ set. The implementation computes
+\[
+\text{Recall@}K = \frac{1}{|Q|K}\sum_{q\in Q} |R_q \cap G_q|.
+\]
+
+Per-query recall, per-query computation cost, per-query communication cost, node throughput, and final summary statistics are all exported to CSV or JSON files for later analysis.
+
+\subsection{Observed QPS--Recall Behavior}
+
+Figures~\ref{fig:balanced-pruning-compare} and~\ref{fig:skew-pruning-compare} summarize the final QPS--recall trade-offs for balanced and skew workloads under pruning-off and pruning-on execution.
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=0.85\linewidth]{../outputs/workflow/final_evaluation/plots/balanced_qps_vs_recall_compare.png}
+\caption{Balanced workload: QPS versus recall comparison for pruning off and pruning on.}
+\label{fig:balanced-pruning-compare}
+\end{figure}
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=0.85\linewidth]{../outputs/workflow/final_evaluation/plots/skew_qps_vs_recall_compare.png}
+\caption{Skew workload: QPS versus recall comparison for pruning off and pruning on.}
+\label{fig:skew-pruning-compare}
+\end{figure}
+
+These trends are logically consistent with the current implementation for several reasons.
+
+First, balanced and skew workloads do not have the same search difficulty. In the balanced case, queries are sampled more uniformly across the query set, and the desired top-$K$ neighbors are often captured with fewer centroid probes. In the skew case, many queries are concentrated in a smaller region of the space. Although those queries are similar to one another, their true top-$K$ neighbors may still span multiple nearby clusters. Because the system first restricts search to the top-$nprobe$ centroids, a small $nprobe$ can miss relevant clusters more easily for skewed workloads, especially when $K$ is large.
+
+Second, the skew experiment typically uses a larger $K$ value than the balanced experiment. A metric such as Recall@100 is naturally harder to saturate than Recall@10 because the system must recover a much larger fraction of the true neighborhood. Therefore, lower skew recall at the same $nprobe$ does not necessarily indicate a bug; it reflects the fact that the search target is stricter and the candidate set is truncated earlier by centroid routing.
+
+Third, pruning-on can reasonably improve QPS without changing recall. In the current pipeline, pruning is applied only when the accumulated partial distance of a candidate already exceeds the current threshold. Since the partial distance is a lower bound on the final full distance, many clearly unpromising candidates can be removed early without affecting the final top-$K$ answers. In that case, computation and communication both decrease, QPS rises, and recall remains unchanged.
+
+This behavior is therefore meaningful rather than contradictory. A higher QPS for pruning-on with nearly identical recall means the pruning threshold is conservative enough to eliminate only bad candidates. If pruning were made more aggressive, then a stronger QPS gain might be observed together with some recall loss. The current results instead indicate that the implemented pruning rule is operating in a safe region of the trade-off curve.
+
+Finally, the balanced and skew curves differ because they stress different parts of the system. Balanced workloads mainly test average-case routing efficiency, while skew workloads amplify hot-cluster effects, candidate concentration, and sensitivity to $nprobe$. As a result, it is expected that the same partition plan and the same pruning method can produce different QPS--recall trajectories under the two workloads.
+
+\subsection{Experiment Scripts}
+
+The current workflow uses the following experiment scripts:
+\begin{itemize}
+\item \texttt{query\_generation.sh}: generates balanced and skew query workloads together with ground truth.
+\item \texttt{partition\_plan\_selector\_based\_on\_cost\_model.sh}: evaluates candidate partition plans under balanced and skew loads and writes the selected configuration.
+\item \texttt{final\_evaluation\_test.sh}: runs final experiments over a list of \texttt{nprobe} values and stores detailed results. Pruning-on and pruning-off outputs are stored in separate directories.
+\item \texttt{plot\_final\_evaluation.sh}: generates QPS--recall and cost plots, including pruning comparisons when both result files are available.
+\end{itemize}
+
+Together, these components provide a reproducible implementation of the Harmony-style pipeline on a single machine while preserving the main distributed design ideas: cluster-first routing, hybrid $(D,V)$ partitioning, pipeline-based distance accumulation, and optional early pruning.

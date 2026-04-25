@@ -1,0 +1,232 @@
+\section{Cost Model and Overall Cost Function}
+
+Harmony introduces a cost model to determine the optimal partitioning strategy and query routing policy in a distributed Approximate Nearest Neighbor Search (ANNS) system. The cost model evaluates both the computation and communication overhead of query execution while also considering load imbalance across nodes.
+
+Let 
+\begin{equation}
+Q = \{q_1, q_2, \ldots, q_{|Q|}\}
+\end{equation}
+
+be the set of query vectors and let $N$ denote the number of nodes in the distributed cluster.
+
+\subsection{Notation}
+
+The cost model relies on the following key symbols.
+
+\begin{center}
+\begin{tabular}{c|l}
+\hline
+Symbol & Meaning \\
+\hline
+$\pi$ & Partition plan \\
+$\mathcal{B}_{dim}(\pi)$ & Dimension partitions under plan $\pi$ \\
+$\mathcal{B}_{vec}(\pi)$ & Vector partitions under plan $\pi$ \\
+$d,v$ & Specific dimension block and vector block \\
+$n(d,v)$ & Node storing block $(d,v)$ \\
+$c_{comp}(d,v,q)$ & Computation cost of query $q$ on block $(d,v)$ \\
+$c_{comm}(d,v,q)$ & Communication cost of query $q$ on block $(d,v)$ \\
+$Load(n,\pi)$ & Total computation cost on node $n$ \\
+$\mathcal{I}(\pi)$ & Imbalance factor of partition plan $\pi$ \\
+$\alpha$ & Weight of imbalance penalty \\
+\hline
+\end{tabular}
+\end{center}
+
+\subsection{Per-Query Cost}
+
+For each query $q$, Harmony considers the joint processing across all dimension and vector partitions defined by partition plan $\pi$.
+
+The per-query cost consists of two components: computation cost and communication cost.
+
+\subsubsection{Computation Cost}
+
+The computation cost is the sum of processing costs across all dimension-vector blocks:
+
+\begin{equation}
+C_{comp}(q,\pi) =
+\sum_{d \in \mathcal{B}_{dim}(\pi)}
+\sum_{v \in \mathcal{B}_{vec}(\pi)}
+c_{comp}(d,v,q)
+\end{equation}
+
+\subsubsection{Communication Cost}
+
+The communication cost arises when queries or intermediate results are transmitted between nodes:
+
+\begin{equation}
+C_{comm}(q,\pi) =
+\sum_{d \in \mathcal{B}_{dim}(\pi)}
+\sum_{v \in \mathcal{B}_{vec}(\pi)}
+c_{comm}(d,v,q)
+\end{equation}
+
+\subsubsection{Total Query Cost}
+
+Combining both components, the total per-query cost is
+
+\begin{equation}
+C_q(\pi) =
+\sum_{d \in \mathcal{B}_{dim}(\pi)}
+\sum_{v \in \mathcal{B}_{vec}(\pi)}
+c_{comp}(d,v,q)
++
+\sum_{d \in \mathcal{B}_{dim}(\pi)}
+\sum_{v \in \mathcal{B}_{vec}(\pi)}
+c_{comm}(d,v,q)
+\end{equation}
+
+\subsection{Imbalance Factor}
+
+To measure workload imbalance among nodes, Harmony defines the load on node $n$ as
+
+\begin{equation}
+Load(n,\pi) =
+\sum_{q \in Q}
+\sum_{(d,v) \in n}
+c_{comp}(d,v,q)
+\end{equation}
+
+Let the average node load be
+
+\begin{equation}
+\bar{L} =
+\frac{1}{N}
+\sum_{n=1}^{N} Load(n,\pi)
+\end{equation}
+
+The imbalance factor $\mathcal{I}(\pi)$ is defined as the standard deviation of node loads:
+
+\begin{equation}
+\mathcal{I}(\pi) =
+\sqrt{
+\frac{1}{N}
+\sum_{n=1}^{N}
+\left(
+Load(n,\pi) - \bar{L}
+\right)^2
+}
+\end{equation}
+
+A higher imbalance factor indicates uneven load distribution, meaning some nodes may become bottlenecks.
+
+\subsection{Overall Cost Function}
+
+The overall system cost combines query processing costs and the imbalance penalty:
+
+\begin{equation}
+C(\pi,Q) =
+\sum_{q \in Q} C_q(\pi)
++
+\alpha \cdot \mathcal{I}(\pi)
+\end{equation}
+
+Here $\alpha$ is a learned weight that determines how strongly load imbalance affects the final cost.
+
+\subsection{Example of Cost Model Calculation}
+
+Consider the following example.
+
+Assume
+
+\begin{itemize}
+\item $|Q| = 3$ queries
+\item $N = 2$ nodes
+\item $\mathcal{B}_{dim} = \{D_1,D_2\}$
+\item $\mathcal{B}_{vec} = \{V_1,V_2\}$
+\end{itemize}
+
+Suppose the computation and communication costs are
+
+\begin{center}
+\begin{tabular}{c|c|c}
+Block & $c_{comp}$ & $c_{comm}$ \\
+\hline
+$(D_1,V_1)$ & 2 & 1 \\
+$(D_1,V_2)$ & 3 & 1 \\
+$(D_2,V_1)$ & 2 & 1 \\
+$(D_2,V_2)$ & 4 & 2
+\end{tabular}
+\end{center}
+
+For a single query $q$:
+
+\begin{equation}
+C_q(\pi) = (2+3+2+4) + (1+1+1+2) = 11 + 5 = 16
+\end{equation}
+
+For three queries:
+
+\begin{equation}
+\sum_{q \in Q} C_q(\pi) = 3 \times 16 = 48
+\end{equation}
+
+Assume node loads are
+
+\begin{equation}
+Load(1,\pi) = 25, \quad Load(2,\pi) = 23
+\end{equation}
+
+Average load:
+
+\begin{equation}
+\bar{L} = \frac{25 + 23}{2} = 24
+\end{equation}
+
+Imbalance factor:
+
+\begin{equation}
+\mathcal{I}(\pi) =
+\sqrt{
+\frac{(25-24)^2 + (23-24)^2}{2}
+}
+=
+\sqrt{1} = 1
+\end{equation}
+
+If $\alpha = 5$, the total cost becomes
+
+\begin{equation}
+C(\pi,Q) = 48 + 5 \times 1 = 53
+\end{equation}
+
+\subsection{Effect of Parameters}
+
+\textbf{Effect of increasing $\mathcal{B}_{vec}(\pi)$}
+
+\begin{itemize}
+\item Reduces communication cost
+\item May increase load imbalance
+\end{itemize}
+
+\textbf{Effect of increasing $\mathcal{B}_{dim}(\pi)$}
+
+\begin{itemize}
+\item Improves workload balance
+\item May increase synchronization overhead
+\end{itemize}
+
+\textbf{Effect of $\alpha$}
+
+\begin{itemize}
+\item Larger $\alpha$ penalizes imbalance more strongly
+\item Encourages balanced partition strategies
+\end{itemize}
+
+\textbf{Effect of query workload $Q$}
+
+\begin{itemize}
+\item Skewed workloads increase $Load(n,\pi)$ variance
+\item Leads to higher imbalance factor
+\end{itemize}
+
+\subsection{Integration in Harmony}
+
+Harmony evaluates multiple partition plans $\pi$ and selects the one minimizing
+
+\begin{equation}
+\pi^* =
+\arg\min_{\pi}
+C(\pi,Q)
+\end{equation}
+
+This enables Harmony to dynamically select the most efficient partitioning strategy for a given workload, ensuring high throughput and stable performance in distributed ANNS systems.

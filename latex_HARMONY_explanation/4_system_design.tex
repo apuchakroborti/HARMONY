@@ -1,0 +1,117 @@
+\section{System Design}
+
+\subsection{Overview}
+
+Harmony is a cluster-based distributed Approximate Nearest Neighbor Search (ANNS) engine designed to address the limitations of existing distributed vector database systems. Traditional distributed ANNS systems typically rely on either vector-based partitioning or dimension-based partitioning. While vector-based partitioning reduces communication overhead by colocating vectors, dimension-based partitioning helps balance computational workloads across machines. However, using only one strategy often leads to performance bottlenecks.
+
+Harmony addresses these limitations by integrating \textbf{multi-granularity partitioning} and \textbf{distributed-friendly dimension-level pruning}. As illustrated in Fig.~3, Harmony introduces a system architecture consisting of two main modules: (1) a \textit{fine-grained query planner} and (2) a \textit{flexible pipelined execution engine}. These modules cooperate to optimize query execution, reduce communication overhead, and improve pruning efficiency in distributed environments.
+
+\subsection{Solution to Challenges}
+
+Harmony resolves the three challenges identified earlier through the following key design strategies.
+
+\subsubsection{Adaptive Partitioning Strategy for Optimal Throughput and Stability}
+
+To address the challenge of combining partitioning strategies, Harmony introduces an adaptive partitioning scheme that dynamically balances vector-based and dimension-based partitioning. Instead of using a fixed partitioning approach, the system evaluates the current workload using a cost model and selects the partition configuration that minimizes query execution cost.
+
+Vector-based partitioning reduces communication overhead by grouping vectors into partitions stored on specific nodes. Dimension-based partitioning distributes vector dimensions across nodes, ensuring balanced computation.
+
+For example, consider a dataset partitioned into two vector blocks $V_1$ and $V_2$, and three dimension blocks $D_1$, $D_2$, and $D_3$. The resulting machine layout may be represented as:
+
+\begin{center}
+\begin{tabular}{c|c}
+Machine & Stored Data \\
+\hline
+$M_1$ & $V_1D_1$ \\
+$M_2$ & $V_1D_2$ \\
+$M_3$ & $V_1D_3$ \\
+$M_4$ & $V_2D_1$ \\
+$M_5$ & $V_2D_2$ \\
+$M_6$ & $V_2D_3$
+\end{tabular}
+\end{center}
+
+This hybrid strategy reduces communication while maintaining balanced computational workloads across nodes.
+
+\subsubsection{Efficient Query Distribution with Load-Aware Routing}
+
+To address inefficient query distribution and potential load imbalance, Harmony employs a load-aware routing mechanism. The system analyzes resource usage and query workload patterns to distribute queries across machines efficiently.
+
+Rather than broadcasting each query to all nodes, Harmony routes queries only to nodes that store relevant vector partitions. Query assignments are dynamically adjusted based on real-time load conditions.
+
+For example, suppose queries are associated with cluster centroids. A query $q$ assigned to centroid $C_1$ may be routed only to machines responsible for vector block $V_1$:
+
+\begin{equation}
+q \rightarrow \{M_1, M_2, M_3\}
+\end{equation}
+
+This reduces network traffic while preventing node saturation under skewed workloads.
+
+\subsubsection{Multi-Machine Pruning with Lightweight Pipelines}
+
+To overcome pruning inefficiencies in distributed environments, Harmony introduces a pipeline-based pruning mechanism. Instead of processing all vector dimensions simultaneously across machines, nodes compute partial distances sequentially and propagate intermediate results.
+
+The L2 distance between a query vector $q$ and a database vector $x$ is given by:
+
+\begin{equation}
+d(q,x) = \sum_{i=1}^{D} (q_i - x_i)^2
+\end{equation}
+
+If vectors are partitioned across dimensions, each node computes a partial distance:
+
+\begin{align}
+d_1 &= \sum_{i \in D_1} (q_i - x_i)^2 \\
+d_2 &= \sum_{i \in D_2} (q_i - x_i)^2
+\end{align}
+
+As partial results accumulate, vectors whose partial distance already exceeds the pruning threshold can be discarded before reaching subsequent nodes. This early elimination mechanism reduces unnecessary computation and communication.
+
+\subsection{System Modules}
+
+Harmony is composed of two main modules, as illustrated in Fig.~3.
+
+\subsubsection{Fine-Grained Query Planner}
+
+The fine-grained query planner performs two major tasks:
+
+\begin{itemize}
+\item \textbf{Load-aware query planning}: analyzing resource usage and query skewness using a cost model.
+\item \textbf{Query load distribution}: assigning queries to nodes based on the selected partition strategy.
+\end{itemize}
+
+The planner dynamically selects between vector-based, dimension-based, or hybrid partitioning depending on workload characteristics.
+
+\subsubsection{Flexible Pipelined Execution Engine}
+
+The execution engine performs the actual query computation using a pipeline-based execution model.
+
+Key operations include:
+
+\begin{itemize}
+\item \textbf{Pipeline querying}: distributing candidate vectors sequentially across machines.
+\item \textbf{Dimension-based pruning}: pruning candidates early based on partial distance results.
+\end{itemize}
+
+This pipeline approach avoids redundant computation across nodes and improves overall efficiency.
+
+\subsection{Novelties}
+
+Harmony introduces three key innovations that distinguish it from existing distributed vector database systems.
+
+\subsubsection{Adaptive Index Construction}
+
+Harmony dynamically adjusts its indexing strategy according to workload characteristics. By selecting an optimal partition configuration based on real-time system conditions, the system maintains efficient query performance across diverse workloads.
+
+\subsubsection{Load-Aware Partitioning for Balanced Distribution}
+
+Harmony integrates vector-based and dimension-based partitioning strategies to balance computational workloads across nodes. This hybrid approach ensures stable performance even under skewed query distributions.
+
+\subsubsection{Dimension-Level Pruning}
+
+Harmony incorporates dimension-level pruning within its distributed query processing pipeline. By computing partial distances sequentially across nodes, the system eliminates candidates early when their partial distances exceed pruning thresholds.
+
+This approach significantly reduces unnecessary computation and communication, particularly for high-dimensional vector datasets.
+
+\subsection{Summary}
+
+By combining adaptive partitioning, load-aware query routing, and distributed-friendly dimension-level pruning, Harmony provides a scalable and efficient distributed ANNS solution. The system architecture effectively addresses the challenges of partitioning strategy integration, efficient query distribution, and pruning in distributed environments while maintaining high throughput and low latency.

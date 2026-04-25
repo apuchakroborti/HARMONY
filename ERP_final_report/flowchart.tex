@@ -1,0 +1,52 @@
+\documentclass[11pt]{article}
+\usepackage{geometry}
+\usepackage{tikz}
+\usetikzlibrary{shapes.geometric, arrows, positioning}
+
+\geometry{margin=1in}
+
+\title{Flowchart: Harmony-Based Network Flow Analytics}
+\date{}
+
+\tikzstyle{block} = [rectangle, draw, 
+    text width=4cm, 
+    text centered, 
+    rounded corners, 
+    minimum height=1cm]
+
+\tikzstyle{arrow} = [thick,->,>=stealth]
+
+\begin{document}
+
+\maketitle
+
+\begin{center}
+\begin{tikzpicture}[node distance=1.8cm]
+
+% Nodes
+\node (traffic) [block] {Network Traffic \\ (Raw Packets)};
+\node (collector) [block, below of=traffic] {Flow Collector \\ (NetFlow/IPFIX)};
+\node (features) [block, below of=collector] {Feature Extraction};
+\node (embedding) [block, below of=features] {Embedding Model \\ (Flow $\rightarrow$ Vector)};
+\node (engine) [block, below of=embedding] {Distributed Similarity Engine \\ (Harmony-Based)};
+\node (partition) [block, below of=engine] {Hybrid Partitioning \\ (Vector + Dimension)};
+\node (routing) [block, below of=partition] {Load-Aware Query Distribution};
+\node (pruning) [block, below of=routing] {Dimension-Level Partial \\ Distance + Early Pruning};
+\node (result) [block, below of=pruning] {Top-K Similar Flows};
+\node (decision) [block, below of=result] {Detection Decision \\ (Attack / Normal)};
+
+% Arrows
+\draw [arrow] (traffic) -- (collector);
+\draw [arrow] (collector) -- (features);
+\draw [arrow] (features) -- (embedding);
+\draw [arrow] (embedding) -- (engine);
+\draw [arrow] (engine) -- (partition);
+\draw [arrow] (partition) -- (routing);
+\draw [arrow] (routing) -- (pruning);
+\draw [arrow] (pruning) -- (result);
+\draw [arrow] (result) -- (decision);
+
+\end{tikzpicture}
+\end{center}
+
+\end{document}
